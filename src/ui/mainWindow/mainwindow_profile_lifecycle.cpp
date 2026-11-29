@@ -439,6 +439,7 @@ void MainWindow::profile_start(int _id) {
             refresh_status();
             Shadowlos::Chrome::ConnectStopwatch(running != nullptr); // Shadowlos: corner stopwatch; a crash may have stopped it already
             if (running != nullptr) Shadowlos::Updater::Connected(); // Shadowlos: an unfinished update download goes on through the VPN
+            if (running != nullptr) Shadowlos::Journal::WarmDnsAfterConnect(); // Shadowlos: open the tunnel's DNS before the first site
             refresh_proxy_list({ent->id});
             refresh_auto_selector_view();
 

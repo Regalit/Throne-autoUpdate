@@ -19,6 +19,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QHostInfo>
 #include <QJsonDocument>
 #include <QMutex>
 #include <QMutexLocker>
@@ -424,6 +425,43 @@ namespace Shadowlos::Journal {
         const Net net = currentNet();
         if (netType) *netType = net.type;
         return net.key;
+    }
+
+    void WarmDnsAfterConnect() {
+        // A foreign name (DNS through the VPN) and Russian ones (direct DNS by the rules).
+        static const char *const kNames[] = {"www.google.com", "www.youtube.com", "ya.ru", "vk.com"};
+        const bool tun = settings()->spmode_vpn;
+        if (tun) {
+            for (const char *name : kNames) {
+                QElapsedTimer clock;
+                clock.start();
+                QHostInfo::lookupHost(QLatin1String(name), qApp, [clock](const QHostInfo &info) {
+                    // No name in the journal: the outcome and the time only.
+                    Event("app", "dns-warm", info.error() == QHostInfo::NoError ? "ok" : "fail",
+                          QStringLiteral("tun"), {}, clock.elapsed());
+                });
+            }
+            return;
+        }
+        static QPointer<QNetworkAccessManager> nam;
+        if (!nam) nam = new QNetworkAccessManager(qApp);
+        QString host = settings()->inbound_address;
+        if (host.isEmpty() || host == QStringLiteral("0.0.0.0") || host == QStringLiteral("::")) host = QStringLiteral("127.0.0.1");
+        nam->setProxy(QNetworkProxy(QNetworkProxy::HttpProxy, host, quint16(settings()->inbound_socks_port)));
+        for (const char *name : kNames) {
+            QNetworkRequest request(QUrl(QStringLiteral("http://%1/").arg(QLatin1String(name))));
+            request.setTransferTimeout(15 * 1000);
+            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+            auto clock = std::make_shared<QElapsedTimer>();
+            clock->start();
+            QNetworkReply *reply = nam->head(request);
+            QObject::connect(reply, &QNetworkReply::finished, reply, [reply, clock] {
+                reply->deleteLater();
+                const bool ok = reply->error() == QNetworkReply::NoError ||
+                                reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() > 0;
+                Event("app", "dns-warm", ok ? "ok" : "fail", QStringLiteral("proxy"), {}, clock->elapsed());
+            });
+        }
     }
 
     bool NetworkSettled() {

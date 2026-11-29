@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QMap>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -29,6 +30,7 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSessionManager>
 #include <QSet>
 #include <QTimeZone>
 #include <QTimer>
@@ -39,6 +41,10 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 // Both builds. The «Улучшение обхода» consent, the connect state, and the anonymous daily
 // summary of «Данные о блокировках» (shadowlos mobile-api handlers/telemetry.go,
@@ -147,12 +153,16 @@ namespace Shadowlos::Journal {
             return kindRe().match(kind).hasMatch() ? kind : QStringLiteral("other");
         }
 
+        constexpr int kMaxExits = 8; // the contract's exits per day (mobile-api telemetryMaxExits)
+
         struct DayErrors {
             int crashes = 0;
             int abnormal = 0;
             QMap<QString, int> connect; // "class|kind|country" -> count
+            // Why runs ended badly (logs 29.11: only counts reached us): reason, phase, age.
+            QJsonArray exits;
             int total() const {
-                int n = crashes + abnormal;
+                int n = crashes + abnormal + int(exits.size());
                 for (const int c : connect) n += c;
                 return n;
             }
@@ -163,6 +173,7 @@ namespace Shadowlos::Journal {
             QJsonObject out;
             if (d.crashes > 0) out.insert(QStringLiteral("crashes"), qMin(d.crashes, kMaxErrorCount));
             if (d.abnormal > 0) out.insert(QStringLiteral("abnormal_exits"), qMin(d.abnormal, kMaxErrorCount));
+            if (!d.exits.isEmpty()) out.insert(QStringLiteral("exits"), d.exits);
             QList<QPair<QString, int>> rows;
             for (auto it = d.connect.cbegin(); it != d.connect.cend(); ++it) {
                 if (it.value() > 0) rows << qMakePair(it.key(), it.value());
@@ -210,6 +221,7 @@ namespace Shadowlos::Journal {
                 DayErrors d;
                 d.crashes = o.value(QStringLiteral("crashes")).toInt();
                 d.abnormal = o.value(QStringLiteral("abnormal_exits")).toInt();
+                d.exits = o.value(QStringLiteral("exits")).toArray();
                 const QJsonObject c = o.value(QStringLiteral("connect")).toObject();
                 for (auto ci = c.begin(); ci != c.end(); ++ci) d.connect.insert(ci.key(), ci.value().toInt());
                 e.days.insert(it.key(), d);
@@ -224,7 +236,7 @@ namespace Shadowlos::Journal {
             for (auto it = e.days.cbegin(); it != e.days.cend(); ++it) {
                 QJsonObject c;
                 for (auto ci = it->connect.cbegin(); ci != it->connect.cend(); ++ci) c.insert(ci.key(), ci.value());
-                days.insert(it.key(), QJsonObject{{"crashes", it->crashes}, {"abnormal_exits", it->abnormal}, {"connect", c}});
+                days.insert(it.key(), QJsonObject{{"crashes", it->crashes}, {"abnormal_exits", it->abnormal}, {"connect", c}, {"exits", it->exits}});
             }
             QSaveFile f(e.file);
             if (!f.open(QIODevice::WriteOnly)) return;
@@ -254,6 +266,32 @@ namespace Shadowlos::Journal {
             saveErrorsLocked();
         }
 
+        // One exit in the contract's shape (mobile-api telemetryAppExit). Windows fills reason,
+        // proc (main: the app, vpn: the core), phase and age; the Android-only fields are zero.
+        //   reason: crash (the crash handler wrote a report), killed (the app ended while Windows
+        //   kept running: Task Manager, a hang killed, an installer), os_shutdown (Windows was
+        //   turned off or restarted under it, power loss included), core_died (the core under a
+        //   running profile).
+        QJsonObject exitRecord(const QString &reason, const QString &proc, const QString &phase, qint64 ageS, bool vpnAlive) {
+            static const QSet<QString> phases{"off", "connecting", "connected", "unknown"};
+            QJsonObject x{{"reason", reason}, {"proc", proc}, {"imp", 0}, {"pss_mb", 0}, {"rss_mb", 0}, {"status", 0},
+                          {"phase", phases.contains(phase) ? phase : QStringLiteral("unknown")}, {"tab", "home"},
+                          {"screen", false}, {"vpn_alive", vpnAlive}};
+            if (ageS >= 0) x.insert(QStringLiteral("age_s"), int(qMin<qint64>(ageS, 30 * 24 * 3600)));
+            return x;
+        }
+
+        // Thread-safe. Nothing is kept while the switch is off; past kMaxExits a day keeps counting only.
+        void recordExit(const QJsonObject &x) {
+            if (!ConsentOn()) return;
+            auto &e = errs();
+            QMutexLocker lock(&e.mutex);
+            DayErrors &d = e.days[utcDayNow()];
+            if (d.exits.size() >= kMaxExits) return;
+            d.exits.append(x);
+            saveErrorsLocked();
+        }
+
         // The errors block of [day] (empty: leave it out) and its total.
         QJsonObject errorsFor(const QString &day, int *total = nullptr) {
             auto &e = errs();
@@ -263,21 +301,97 @@ namespace Shadowlos::Journal {
             return errorsBlock(d);
         }
 
+        QString markerPath() {
+            return QDir::current().absoluteFilePath(QStringLiteral("telemetry-run.marker"));
+        }
+
+        // The run's state for the marker: when it began and what it was doing. UI thread.
+        struct Run {
+            qint64 startedMs = 0;
+            QString phase = QStringLiteral("off");
+        };
+
+        Run &run() {
+            static Run r;
+            return r;
+        }
+
+        // The marker holds `started=<ms> phase=<phase>`; its mtime is the last time the app was
+        // alive (rewritten on every phase change and once a minute).
+        void writeMarker() {
+            QFile f(markerPath());
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                f.write(QStringLiteral("started=%1 phase=%2\n").arg(run().startedMs).arg(run().phase).toLatin1());
+        }
+
+        // When Windows last booted, in ms since the epoch (0 off Windows).
+        qint64 bootMs() {
+#ifdef Q_OS_WIN
+            return QDateTime::currentMSecsSinceEpoch() - qint64(GetTickCount64());
+#else
+            return 0;
+#endif
+        }
+
         // <config dir>/telemetry-run.marker: written at start, removed on a clean exit. Found at
         // start, the previous run did not end cleanly: a crash when the crash handler left a
-        // report after it began, else an abnormal exit (killed, power loss).
+        // report after it began; a Windows shutdown when the session ended under it or Windows
+        // booted since it was last alive (not counted as abnormal: the app did nothing wrong);
+        // else the app was killed while Windows kept running. Each gets an exit record with the
+        // phase it was in and how long it had run.
         void countPreviousRun(QObject *owner) {
-            const QString marker = QDir::current().absoluteFilePath(QStringLiteral("telemetry-run.marker"));
+            const QString marker = markerPath();
             const QFileInfo previous(marker);
             if (previous.exists()) {
-                const QDateTime began = previous.lastModified();
+                const QDateTime alive = previous.lastModified();
+                QFile f(marker);
+                QString text;
+                if (f.open(QIODevice::ReadOnly)) text = QString::fromLatin1(f.read(256));
+                static const QRegularExpression startedRe(QStringLiteral("started=(\\d+)"));
+                static const QRegularExpression phaseRe(QStringLiteral("phase=([a-z_]+)"));
+                const auto sm = startedRe.match(text);
+                const auto pm = phaseRe.match(text);
+                const qint64 started = sm.hasMatch() ? sm.captured(1).toLongLong() : 0;
+                const QString phase = pm.hasMatch() ? pm.captured(1) : QStringLiteral("unknown");
+                const qint64 ageS = started > 0 ? (alive.toMSecsSinceEpoch() - started) / 1000 : -1;
                 const auto reports = QDir(Logging::CrashDir()).entryInfoList(QDir::Files, QDir::Time);
-                const bool crash = !reports.isEmpty() && reports.first().lastModified() >= began;
-                countError(crash ? ErrorKind::Crash : ErrorKind::Abnormal);
+                const bool crash = !reports.isEmpty() && reports.first().lastModified() >= (started > 0 ? QDateTime::fromMSecsSinceEpoch(started) : alive);
+                const bool sessionEnd = text.contains(QLatin1String("session_end"));
+                // A minute of slack: the marker is rewritten once a minute.
+                const bool booted = bootMs() > alive.toMSecsSinceEpoch() + 60 * 1000;
+                QString reason;
+                if (crash) reason = QStringLiteral("crash");
+                else if (sessionEnd || booted) reason = QStringLiteral("os_shutdown");
+                else reason = QStringLiteral("killed");
+                if (crash) countError(ErrorKind::Crash);
+                else if (reason == QStringLiteral("killed")) countError(ErrorKind::Abnormal);
+                recordExit(exitRecord(reason, QStringLiteral("main"), phase, ageS, phase == QStringLiteral("connected")));
             }
-            QFile f(marker);
-            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write("run\n"); // the time is the file's
+            run().startedMs = QDateTime::currentMSecsSinceEpoch();
+            writeMarker();
+            auto *beat = new QTimer(owner);
+            beat->setInterval(60 * 1000);
+            QObject::connect(beat, &QTimer::timeout, owner, [] { writeMarker(); });
+            beat->start();
+            // Windows is logging off or shutting down: the next start must not blame the app.
+            if (auto *gui = qobject_cast<QGuiApplication *>(qApp)) {
+                QObject::connect(gui, &QGuiApplication::commitDataRequest, owner, [](QSessionManager &) {
+                    run().phase += QStringLiteral(" session_end");
+                    writeMarker();
+                });
+            }
             QObject::connect(qApp, &QCoreApplication::aboutToQuit, owner, [marker] { QFile::remove(marker); });
+        }
+
+        // The phase the marker carries. Thread-safe: hops to the UI thread.
+        void setPhase(const char *phase) {
+            const QString p = QLatin1String(phase);
+            if (!qApp) return;
+            QMetaObject::invokeMethod(qApp, [p] {
+                if (run().startedMs == 0 || run().phase == p) return;
+                run().phase = p;
+                writeMarker();
+            }, Qt::QueuedConnection);
         }
 
     } // namespace
@@ -318,6 +432,7 @@ namespace Shadowlos::Journal {
             conn().connecting = true;
             ++conn().connects;
         }
+        setPhase("connecting");
 #if SHADOWLOS_DEV
         JournalConnectStart(server, automatic);
 #else
@@ -334,6 +449,7 @@ namespace Shadowlos::Journal {
             conn().connecting = false;
             if (ok) conn().up = true;
         }
+        setPhase(ok ? "connected" : "off");
         if (!ok) {
             QString cls;
             {
@@ -352,8 +468,12 @@ namespace Shadowlos::Journal {
             QMutexLocker lock(&conn().mutex);
             conn().up = false;
         }
+        setPhase("off");
         // The core died under a running profile (Process.cpp); a «Reset» of the core is manual.
-        if (crash && !manual) countError(ErrorKind::Abnormal);
+        if (crash && !manual) {
+            countError(ErrorKind::Abnormal);
+            recordExit(exitRecord(QStringLiteral("core_died"), QStringLiteral("vpn"), QStringLiteral("connected"), -1, false));
+        }
 #if SHADOWLOS_DEV
         JournalDisconnect(crash, manual);
 #else
@@ -679,8 +799,31 @@ namespace Shadowlos::Journal {
                 const QJsonObject e = b.value(QStringLiteral("errors")).toObject();
                 if (e.isEmpty()) return QStringLiteral("empty errors");
                 for (const QString &k : e.keys()) {
-                    if (k != QStringLiteral("crashes") && k != QStringLiteral("abnormal_exits") && k != QStringLiteral("connect"))
+                    if (k != QStringLiteral("crashes") && k != QStringLiteral("abnormal_exits") && k != QStringLiteral("connect") &&
+                        k != QStringLiteral("exits"))
                         return QStringLiteral("bad errors key ") + k;
+                }
+                if (e.contains(QStringLiteral("exits"))) {
+                    // mobile-api telemetryAppExit and its checks.
+                    static const QRegularExpression reasonRe(QStringLiteral("^[a-z_]{1,32}$"));
+                    static const QSet<QString> procs{"main", "vpn"};
+                    static const QSet<QString> phases{"off", "recon", "connecting", "connected", "parked", "unknown"};
+                    static const QSet<QString> tabs{"home", "availability", "servers", "settings", "other"};
+                    static const QSet<QString> exitKeys{"reason", "proc", "imp", "pss_mb", "rss_mb", "status", "age_s", "phase", "tab", "screen", "vpn_alive"};
+                    const QJsonArray xs = e.value(QStringLiteral("exits")).toArray();
+                    if (xs.isEmpty() || xs.size() > kMaxExits) return QStringLiteral("bad exits");
+                    for (const QJsonValue &v : xs) {
+                        const QJsonObject x = v.toObject();
+                        for (const QString &k : x.keys()) {
+                            if (!exitKeys.contains(k)) return QStringLiteral("bad exit key ") + k;
+                        }
+                        if (!reasonRe.match(x.value(QStringLiteral("reason")).toString()).hasMatch() ||
+                            !procs.contains(x.value(QStringLiteral("proc")).toString()) ||
+                            !phases.contains(x.value(QStringLiteral("phase")).toString()) ||
+                            !tabs.contains(x.value(QStringLiteral("tab")).toString()) ||
+                            (x.contains(QStringLiteral("age_s")) && (x.value(QStringLiteral("age_s")).toInt(-1) < 0 || x.value(QStringLiteral("age_s")).toInt() > 30 * 24 * 3600)))
+                            return QStringLiteral("bad exit");
+                    }
                 }
                 for (const char *k : {"crashes", "abnormal_exits"}) {
                     if (e.contains(QLatin1String(k)) && (e.value(QLatin1String(k)).toInt(-1) < 1 || e.value(QLatin1String(k)).toInt() > 10000))
@@ -1383,6 +1526,23 @@ namespace Shadowlos::Journal {
             withE.insert("errors", e);
             const QString pe = contractProblem(withE, auth, today);
             if (!pe.isEmpty()) bad << QStringLiteral("errors body refused: ") + pe;
+            {
+                // Exit records in the contract's shape pass; a phase the server does not know does not.
+                DayErrors x;
+                x.exits.append(exitRecord("killed", "main", "connected", 3600, true));
+                x.exits.append(exitRecord("core_died", "vpn", "connected", -1, false));
+                x.exits.append(exitRecord("os_shutdown", "main", "weird", 10, false));
+                const QJsonObject xe = errorsBlock(x);
+                expect("exits: unknown phase becomes unknown", xe.value("exits").toArray()[2].toObject().value("phase") == "unknown");
+                expect("exits: no age when unknown", !xe.value("exits").toArray()[1].toObject().contains("age_s"));
+                QJsonObject withX = buildBody(install, today.toString(Qt::ISODate), "wifi", "regular", rows0());
+                withX.insert("errors", xe);
+                const QString px = contractProblem(withX, auth, today);
+                if (!px.isEmpty()) bad << QStringLiteral("exits body refused: ") + px;
+                QJsonArray badXs{QJsonObject{{"reason", "killed"}, {"proc", "gui"}, {"phase", "off"}, {"tab", "home"}}};
+                withX.insert("errors", QJsonObject{{"exits", badXs}});
+                expect("exits: bad proc refused", !contractProblem(withX, auth, today).isEmpty());
+            }
             QJsonObject badRow = withE;
             QJsonObject eb = e;
             eb.insert("connect", QJsonArray{QJsonObject{{"class", "tls"}, {"kind", "vless"}, {"count", 0}}});

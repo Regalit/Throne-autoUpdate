@@ -125,6 +125,18 @@ namespace Shadowlos::Journal {
     // switch), with the same key rules. UI thread.
     QByteArray FreshNetworkKey(QString *netType = nullptr);
 
+    // Whether requests to our server are worth making now: a network is up and has not changed
+    // for kSettleMs. Right after a switch or with no network they fail with «Host not found» or
+    // EOF and only fill the journal (logs 21.11); callers skip and try again later. Always true
+    // off Windows, where the network is not looked at. UI thread.
+    bool NetworkSettled();
+
+    // A connect came up: a few lookups through the new tunnel open the DNS connection and fill
+    // the cache before the user's first site (logs 29.11: 45% of DNS-via-VPN timeouts fall in
+    // the first 10 s after connecting). In TUN mode through the system resolver (the tunnel's
+    // DNS), otherwise a HEAD through our local proxy, which resolves for its routing. UI thread.
+    void WarmDnsAfterConnect();
+
     // Whether our TUN adapter (throne-tun, Wintun) is still up: a torn-down tunnel takes a
     // moment to leave. UI thread.
     bool TunAdapterUp();

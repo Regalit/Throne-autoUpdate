@@ -1,20 +1,20 @@
 /*
  * Shadowlos theme.
  *
- * Source of truth: the "Windows" page of the "Shadolos APK" Figma file, plus its
+ * Colours: the design library (shadowlos-ui), step for step since 1.0.33. Layout: the "Windows" page of the "Shadolos APK" Figma file, plus its
  * "Typography & Colors" page for everything the Windows mock-up does not show
  * (dialogs, forms, menus). Selected with Settings -> Theme -> "Shadowlos".
  *
  * Palette (Figma names):
- *   Black   #0B0D0F  window background
- *   Gray 90 #111517  menu card, inputs, status card
- *   Gray 85 #1A2023  cards, table rows, header
- *   Gray 80 #232A2E  alternate rows, hover
- *   Gray 70 #2E3438  borders, separators
- *   Gray 60 #474D53  strong borders, disabled glyphs
- *   Gray 40 #5E676E  muted text
- *   Gray 20 #C7CDD1  secondary text
- *   Blue 40 #33A5FF  accent; Blue 50 #008FFF; Blue 60 #0072CC; selection #1A374D
+ *   Black   #0A0B0D  window background
+ *   Gray 90 #121519  menu card, inputs, status card
+ *   Gray 85 #1A1E23  cards, table rows, header
+ *   Gray 80 #23282F  alternate rows, hover
+ *   Gray 70 #2F343D  borders, separators
+ *   Gray 60 #4B535D  strong borders, disabled glyphs
+ *   Gray 40 #687382  muted text
+ *   Gray 20 #C5CBD3  secondary text
+ *   Blue 40 #3399FF  accent; Blue 50 #0080FF; Blue 60 #0066CC; selection #0B2A4A
  *
  * The font family is set on the application by ThemeManager, not here, so
  * widgets that pick a monospace font with setFont() keep it.
@@ -30,45 +30,45 @@
 /* ------------------------------------------------------------------ base */
 
 QMainWindow, QDialog {
-    background-color: #0B0D0F;
+    background-color: #0A0B0D;
 }
 
 QToolTip {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     color: #FFFFFF;
-    border: 1px solid #2E3438;
+    border: 1px solid #2F343D;
     border-radius: 8px;
     padding: 6px 8px;
 }
 
 QLabel:disabled {
-    color: #5E676E;
+    color: #687382;
 }
 
 /* --------------------------------------------------- main window: cards */
 
 QFrame#slMenuCard {
-    background-color: #111517;
+    background-color: #121519;
     border: none;
     border-radius: 16px;
 }
 
 QFrame#slCard {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     border: none;
     border-radius: 16px;
 }
 
 /* The bottom bar: version, blocking badge, region, routing switch, speed. */
 QFrame#slBottomBar {
-    background-color: #111517;
+    background-color: #121519;
     border: none;
     border-radius: 16px;
 }
 
 /* The status card in the top row: plain status words, progress, the mascot area. */
 QFrame#slStatusPanel {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     border: none;
     border-radius: 16px;
 }
@@ -85,7 +85,7 @@ QFrame#slStatusPanel[slMini="true"] QLabel[slRole="statusTitle"] {
 }
 
 QLabel[slRole="statusDetail"] {
-    color: #919AA1;
+    color: #8792A1;
     font-size: 12px;
     background: transparent;
 }
@@ -95,17 +95,17 @@ QFrame#slStatusPanel[slMini="true"] QLabel[slRole="statusDetail"] {
 }
 
 QLabel[slRole="statusDetail"][slError="true"] {
-    color: #FF8A80;
+    color: #FF6B72;
 }
 
 QLabel[slRole="statusAction"] {
-    color: #33A5FF;
+    color: #3399FF;
     font-size: 12px;
     background: transparent;
 }
 
 QProgressBar#slStatusProgress {
-    background-color: #2E3438;
+    background-color: #2F343D;
     border: none;
     border-radius: 2px;
     min-height: 4px;
@@ -113,14 +113,14 @@ QProgressBar#slStatusProgress {
 }
 
 QProgressBar#slStatusProgress::chunk {
-    background-color: #33A5FF;
+    background-color: #3399FF;
     border-radius: 2px;
 }
 
 
 /* Thin separators in the bottom bar. */
 QFrame#slSep {
-    background-color: #2E3438;
+    background-color: #2F343D;
     border: none;
 }
 
@@ -135,11 +135,11 @@ QFrame#slViewItem {
 }
 
 QFrame#slViewItem:hover {
-    background-color: #232A2E;
+    background-color: #23282F;
 }
 
 QFrame#slViewItem[slCurrent="true"] {
-    background-color: #1A374D;
+    background-color: #0B2A4A;
 }
 
 QLabel[slRole="viewItemName"] {
@@ -150,7 +150,7 @@ QLabel[slRole="viewItemName"] {
 }
 
 QLabel[slRole="viewItemLine"] {
-    color: #919AA1;
+    color: #8792A1;
     font-size: 11px;
     background: transparent;
 }
@@ -158,7 +158,7 @@ QLabel[slRole="viewItemLine"] {
 /* Минимальный: «Вид: Минимальный · Обычный · Продвинутый», one quiet centred line under the
    cards; the current view in a light accent, a click on a name switches to it. */
 QLabel[slRole="viewLineText"] {
-    color: #6F7880;
+    color: #768190;
     font-size: 13px;
     background: transparent;
 }
@@ -167,37 +167,37 @@ QToolButton[slRole="viewWord"] {
     background: transparent;
     border: none;
     border-radius: 6px;
-    color: #8A949B;
+    color: #8792A1;
     font-size: 13px;
     padding: 2px 4px;
 }
 
 QToolButton[slRole="viewWord"]:hover {
-    color: #C7CDD1;
+    color: #C5CBD3;
 }
 
 QToolButton[slRole="viewWord"][slCurrent="true"] {
-    color: #8CC4FF;
+    color: #80BFFF;
     font-weight: 500;
 }
 
 /* Dev builds, bottom bar (Обычный): «Улучшение обхода» before its switch, and the hint while
    it is off. Plain grey text, no background or frame. */
 QLabel[slRole="improveLabel"] {
-    color: #8A949B;
+    color: #8792A1;
     font-size: 12px;
     font-weight: 500;
     background: transparent;
 }
 
 QLabel[slRole="improveHint"] {
-    color: #6F7880;
+    color: #768190;
     font-size: 12px;
     background: transparent;
 }
 
 QLabel[slRole="status"] {
-    color: #919AA1;
+    color: #8792A1;
     font-size: 10px;
     font-weight: 500;
     background: transparent;
@@ -206,7 +206,7 @@ QLabel[slRole="status"] {
 /* The status card's ends: the version (left) and the connect stopwatch (right).
    Quieter than the status text, like the Android app's corner watermarks. */
 QLabel[slRole="corner"] {
-    color: #5E676E;
+    color: #687382;
     font-size: 10px;
     font-weight: 500;
     background: transparent;
@@ -220,7 +220,7 @@ QLabel[slRole="toggleLabel"] {
 }
 
 QLabel[slRole="toggleLabel"]:disabled {
-    color: #5E676E;
+    color: #687382;
 }
 
 /* Program / Settings / Groups / Routing / Tools */
@@ -235,11 +235,11 @@ QToolButton[slRole="menu"] {
 }
 
 QToolButton[slRole="menu"]:hover {
-    background-color: #1A2023;
+    background-color: #1A1E23;
 }
 
 QToolButton[slRole="menu"]:pressed {
-    background-color: #232A2E;
+    background-color: #23282F;
 }
 
 QToolButton[slRole="menu"]::menu-indicator {
@@ -253,7 +253,7 @@ QToolButton[slRole="menu"]::menu-indicator {
 
 /* Add config / Update config / Measure speed / Measure latency / Debug */
 QToolButton[slRole="pill"] {
-    background-color: #111517;
+    background-color: #121519;
     border: none;
     border-radius: 12px;
     color: #FFFFFF;
@@ -263,111 +263,111 @@ QToolButton[slRole="pill"] {
 }
 
 QToolButton[slRole="pill"]:hover {
-    background-color: #232A2E;
+    background-color: #23282F;
 }
 
 QToolButton[slRole="pill"]:pressed {
-    background-color: #0B0D0F;
+    background-color: #0A0B0D;
 }
 
 QToolButton[slRole="pill"]:disabled {
-    color: #5E676E;
+    color: #687382;
 }
 
 /* «Обновить» while a verified update is ready: the ordinary pill with a quiet accent outline
    (the 1px border comes out of the padding, so the pill keeps its size). */
 QToolButton#slAppUpdate[slUpdateReady="true"] {
-    border: 1px solid #33A5FF;
+    border: 1px solid #3399FF;
     padding: 7px 11px 7px 7px;
 }
 
 /* Its status line: «У вас последняя версия …», «Скачиваю … 45%», errors. */
 QLabel[slRole="updateStatus"] {
     background: transparent;
-    color: #C7CDD1;
+    color: #C5CBD3;
     font-size: 12px;
 }
 
 /* The same line in a narrow window, hung under the button as a quiet tag (badge colours). */
 QLabel[slRole="updateStatusTag"] {
-    background-color: #1A2023;
-    border: 1px solid #2E3438;
+    background-color: #1A1E23;
+    border: 1px solid #2F343D;
     border-radius: 8px;
-    color: #C7CDD1;
+    color: #C5CBD3;
     font-size: 12px;
     padding: 2px 8px;
 }
 
 QLabel[slRole="updateStatus"][slError="true"],
 QLabel[slRole="updateStatusTag"][slError="true"] {
-    color: #FF8A80;
+    color: #FF6B72;
 }
 
 /* Routing switch in the menu card: three segments, the active one marked like a selected tab. */
 QToolButton[slRole="segment"] {
-    background-color: #111517;
-    border: 1px solid #2E3438;
+    background-color: #121519;
+    border: 1px solid #2F343D;
     border-radius: 10px;
-    color: #C7CDD1;
+    color: #C5CBD3;
     font-size: 12px;
     font-weight: 500;
     padding: 6px 10px;
 }
 
 QToolButton[slRole="segment"]:hover {
-    background-color: #232A2E;
+    background-color: #23282F;
 }
 
 QToolButton[slRole="segment"]:checked {
-    background-color: #1A374D;
-    border-color: #33A5FF;
-    color: #33A5FF;
+    background-color: #0B2A4A;
+    border-color: #3399FF;
+    color: #3399FF;
 }
 
 /* Dev builds: the blocking badge and the region line in the bottom bar, quiet text. */
 QLabel[slRole="badge"] {
     background: transparent;
     border: none;
-    color: #C7CDD1;
+    color: #C5CBD3;
     font-size: 12px;
     font-weight: 500;
     padding: 0px;
 }
 
 QLabel#slBlockingDot {
-    background-color: #5E676E;
+    background-color: #687382;
     border-radius: 4px;
 }
 
 QLabel#slBlockingDot[slLevel="ok"] {
-    background-color: #86D75E;
+    background-color: #66D68B;
 }
 
 QLabel#slBlockingDot[slLevel="warn"] {
-    background-color: #FFC633;
+    background-color: #F9B61A;
 }
 
 QLabel#slBlockingDot[slLevel="bad"] {
-    background-color: #FF453A;
+    background-color: #EC3C45;
 }
 
 /* Dev builds: «Улучшение обхода блокировок» (ShadowlosImprove). Cards are QFrame#slCard. */
 QToolButton[slRole="link"] {
     background: transparent;
     border: none;
-    color: #33A5FF;
+    color: #3399FF;
     font-size: 12px;
     font-weight: 500;
     padding: 0px 2px;
 }
 
 QToolButton[slRole="link"]:hover {
-    color: #4DB1FF;
+    color: #5CADFF;
     text-decoration: underline;
 }
 
 QLabel[slRole="improveHeading"] {
-    color: #5E676E;
+    color: #687382;
     font-size: 13px;
     font-weight: 500;
     background: transparent;
@@ -388,27 +388,27 @@ QLabel[slRole="improveCardTitle"] {
 }
 
 QLabel[slRole="improveVerdict"] {
-    color: #33A5FF;
+    color: #3399FF;
     font-size: 14px;
     font-weight: 700;
     background: transparent;
 }
 
 QLabel[slRole="improveText"] {
-    color: #C7CDD1;
+    color: #C5CBD3;
     font-size: 13px;
     background: transparent;
 }
 
 QLabel[slRole="improveHint"],
 QLabel[slRole="improveStatus"] {
-    color: #919AA1;
+    color: #8792A1;
     font-size: 12px;
     background: transparent;
 }
 
 QLabel[slRole="improveStatus"][slError="true"] {
-    color: #FF8A80;
+    color: #FF6B72;
 }
 
 QToolButton[slRole="pill"]::menu-indicator {
@@ -452,18 +452,18 @@ QCheckBox[slRole="toggle"]::indicator:checked:disabled {
 }
 
 QToolButton#slFilterButton {
-    background-color: #1A374D;
+    background-color: #0B2A4A;
     border: none;
     border-radius: 8px;
     padding: 6px;
 }
 
 QToolButton#slFilterButton:hover {
-    background-color: #20435E;
+    background-color: #0F3A66;
 }
 
 QToolButton#slFilterButton:checked {
-    background-color: #0072CC;
+    background-color: #0066CC;
 }
 
 /* ------------------------------------------- main window: tabs and panes */
@@ -483,24 +483,24 @@ QTabWidget#stats_widget > QTabBar::tab {
 }
 
 QTextBrowser#masterLogBrowser {
-    background-color: #1A2023;
-    border: 1px solid #2E3438;
+    background-color: #1A1E23;
+    border: 1px solid #2F343D;
     border-radius: 16px;
     padding: 8px 12px;
-    color: #C7CDD1;
+    color: #C5CBD3;
     font-family: "PT Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo", monospace;
 }
 
 QTableView#profilesTableView {
-    background-color: #1A2023;
-    alternate-background-color: #232A2E;
-    border: 1px solid #2E3438;
+    background-color: #1A1E23;
+    alternate-background-color: #23282F;
+    border: 1px solid #2F343D;
     border-radius: 12px;
 }
 
 QTableView#profilesTableView::item {
     border: none;
-    border-bottom: 1px solid #2E3438;
+    border-bottom: 1px solid #2F343D;
     padding: 0px 8px;
 }
 
@@ -515,13 +515,13 @@ QTableView#profilesTableView[slSimple="true"] QHeaderView::section {
 }
 
 QTableView#profilesTableView::item:selected {
-    background-color: #2A3B4A;
+    background-color: #1C2F45;
     color: #FFFFFF;
 }
 
 /* Row numbers. ProfilesTableVerticalHeader paints from its palette, not from ::section rules. */
 ProfilesTableVerticalHeader {
-    color: #5E676E;
+    color: #687382;
     font-family: "PT Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo", monospace;
     font-size: 12px;
     font-weight: 700;
@@ -545,8 +545,8 @@ QAbstractItemView QComboBox {
 /* ------------------------------------------------------------------ tabs */
 
 QTabWidget::pane {
-    background-color: #111517;
-    border: 1px solid #2E3438;
+    background-color: #121519;
+    border: 1px solid #2F343D;
     border-radius: 12px;
     top: -1px;
 }
@@ -558,7 +558,7 @@ QTabBar {
 
 QTabBar::tab {
     background-color: transparent;
-    color: #C7CDD1;
+    color: #C5CBD3;
     border: 1px solid transparent;
     font-weight: 700;
     padding: 6px 14px;
@@ -567,22 +567,22 @@ QTabBar::tab {
 
 QTabBar::tab:hover:!selected {
     color: #FFFFFF;
-    background-color: #111517;
+    background-color: #121519;
 }
 
 QTabBar::tab:selected {
-    background-color: #111517;
-    color: #33A5FF;
-    border: 1px solid #33A5FF;
+    background-color: #121519;
+    color: #3399FF;
+    border: 1px solid #3399FF;
 }
 
 QTabBar::tab:disabled {
-    color: #474D53;
+    color: #4B535D;
 }
 
 QTabBar QToolButton {
-    background-color: #111517;
-    border: 1px solid #2E3438;
+    background-color: #121519;
+    border: 1px solid #2F343D;
     border-radius: 6px;
     padding: 0px;
 }
@@ -595,9 +595,9 @@ QTabBar::close-button {
 /* ----------------------------------------------------------------- menus */
 
 QMenu {
-    background-color: #111517;
+    background-color: #121519;
     color: #FFFFFF;
-    border: 1px solid #2E3438;
+    border: 1px solid #2F343D;
     border-radius: 12px;
     padding: 6px;
 }
@@ -609,16 +609,16 @@ QMenu::item {
 }
 
 QMenu::item:selected {
-    background-color: #1A2023;
+    background-color: #1A1E23;
 }
 
 QMenu::item:disabled {
-    color: #5E676E;
+    color: #687382;
 }
 
 QMenu::separator {
     height: 1px;
-    background-color: #2E3438;
+    background-color: #2F343D;
     margin: 5px 8px;
 }
 
@@ -649,21 +649,21 @@ QMenu::right-arrow {
 }
 
 QMenuBar {
-    background-color: #0B0D0F;
+    background-color: #0A0B0D;
     color: #FFFFFF;
 }
 
 QMenuBar::item:selected {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     border-radius: 6px;
 }
 
 /* --------------------------------------------------------------- buttons */
 
 QPushButton {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     color: #FFFFFF;
-    border: 1px solid #2E3438;
+    border: 1px solid #2F343D;
     border-radius: 10px;
     padding: 6px 16px;
     font-weight: 500;
@@ -671,38 +671,38 @@ QPushButton {
 }
 
 QPushButton:hover {
-    background-color: #232A2E;
-    border-color: #474D53;
+    background-color: #23282F;
+    border-color: #4B535D;
 }
 
 QPushButton:pressed {
-    background-color: #111517;
+    background-color: #121519;
 }
 
 QPushButton:checked {
-    background-color: #1A374D;
-    border-color: #33A5FF;
-    color: #33A5FF;
+    background-color: #0B2A4A;
+    border-color: #3399FF;
+    color: #3399FF;
 }
 
 QPushButton:default {
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #33A5FF, stop:1 #008FFF);
-    border: 1px solid #33A5FF;
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3399FF, stop:1 #0080FF);
+    border: 1px solid #3399FF;
     color: #FFFFFF;
 }
 
 QPushButton:default:hover {
-    background-color: #4DB1FF;
+    background-color: #5CADFF;
 }
 
 QPushButton:default:pressed {
-    background-color: #0072CC;
+    background-color: #0066CC;
 }
 
 QPushButton:disabled {
-    background-color: #111517;
-    border-color: #1A2023;
-    color: #5E676E;
+    background-color: #121519;
+    border-color: #1A1E23;
+    color: #687382;
 }
 
 QPushButton:flat {
@@ -720,32 +720,32 @@ QPushButton::menu-indicator {
 }
 
 QToolButton {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     color: #FFFFFF;
-    border: 1px solid #2E3438;
+    border: 1px solid #2F343D;
     border-radius: 8px;
     padding: 4px 8px;
 }
 
 QToolButton:hover {
-    background-color: #232A2E;
-    border-color: #474D53;
+    background-color: #23282F;
+    border-color: #4B535D;
 }
 
 QToolButton:pressed {
-    background-color: #111517;
+    background-color: #121519;
 }
 
 QToolButton:checked {
-    background-color: #1A374D;
-    border-color: #33A5FF;
-    color: #33A5FF;
+    background-color: #0B2A4A;
+    border-color: #3399FF;
+    color: #3399FF;
 }
 
 QToolButton:disabled {
-    color: #5E676E;
-    background-color: #111517;
-    border-color: #1A2023;
+    color: #687382;
+    background-color: #121519;
+    border-color: #1A1E23;
 }
 
 QToolButton::menu-indicator {
@@ -762,7 +762,7 @@ QToolButton[popupMode="1"] {
 
 QToolButton::menu-button {
     border: none;
-    border-left: 1px solid #2E3438;
+    border-left: 1px solid #2F343D;
     width: 18px;
 }
 
@@ -782,12 +782,12 @@ QDoubleSpinBox,
 QComboBox,
 QDateTimeEdit,
 QKeySequenceEdit {
-    background-color: #111517;
+    background-color: #121519;
     color: #FFFFFF;
-    border: 1px solid #2E3438;
+    border: 1px solid #2F343D;
     border-radius: 10px;
     padding: 5px 10px;
-    selection-background-color: #0072CC;
+    selection-background-color: #0066CC;
     selection-color: #FFFFFF;
 }
 
@@ -803,7 +803,7 @@ QSpinBox:hover,
 QDoubleSpinBox:hover,
 QComboBox:hover,
 QDateTimeEdit:hover {
-    border-color: #474D53;
+    border-color: #4B535D;
 }
 
 QLineEdit:focus,
@@ -814,7 +814,7 @@ QDoubleSpinBox:focus,
 QComboBox:focus,
 QDateTimeEdit:focus,
 QKeySequenceEdit:focus {
-    border-color: #33A5FF;
+    border-color: #3399FF;
 }
 
 QLineEdit:disabled,
@@ -824,18 +824,18 @@ QSpinBox:disabled,
 QDoubleSpinBox:disabled,
 QComboBox:disabled,
 QDateTimeEdit:disabled {
-    background-color: #0B0D0F;
-    border-color: #1A2023;
-    color: #5E676E;
+    background-color: #0A0B0D;
+    border-color: #1A1E23;
+    color: #687382;
 }
 
 QLineEdit[readOnly="true"] {
-    background-color: #0B0D0F;
+    background-color: #0A0B0D;
 }
 
 QTextBrowser {
-    background-color: #111517;
-    border: 1px solid #2E3438;
+    background-color: #121519;
+    border: 1px solid #2F343D;
     border-radius: 10px;
 }
 
@@ -862,12 +862,12 @@ QComboBox::down-arrow:disabled {
 }
 
 QComboBox QAbstractItemView {
-    background-color: #111517;
+    background-color: #121519;
     color: #FFFFFF;
-    border: 1px solid #2E3438;
+    border: 1px solid #2F343D;
     padding: 4px;
     outline: 0;
-    selection-background-color: #1A374D;
+    selection-background-color: #0B2A4A;
     selection-color: #FFFFFF;
 }
 
@@ -905,7 +905,7 @@ QSpinBox::down-button:hover,
 QDoubleSpinBox::down-button:hover,
 QDateTimeEdit::up-button:hover,
 QDateTimeEdit::down-button:hover {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     border-radius: 6px;
 }
 
@@ -946,7 +946,7 @@ QRadioButton {
 
 QCheckBox:disabled,
 QRadioButton:disabled {
-    color: #5E676E;
+    color: #687382;
 }
 
 QCheckBox::indicator,
@@ -954,72 +954,72 @@ QGroupBox::indicator,
 QAbstractItemView::indicator {
     width: 16px;
     height: 16px;
-    border: 1px solid #474D53;
+    border: 1px solid #4B535D;
     border-radius: 5px;
-    background-color: #111517;
+    background-color: #121519;
 }
 
 QCheckBox::indicator:hover,
 QGroupBox::indicator:hover {
-    border-color: #33A5FF;
+    border-color: #3399FF;
 }
 
 QCheckBox::indicator:checked,
 QGroupBox::indicator:checked,
 QAbstractItemView::indicator:checked {
-    background-color: #33A5FF;
-    border-color: #33A5FF;
+    background-color: #3399FF;
+    border-color: #3399FF;
     image: url(:/shadowlos/icons/check.png);
 }
 
 QCheckBox::indicator:indeterminate,
 QAbstractItemView::indicator:indeterminate {
-    background-color: #33A5FF;
-    border-color: #33A5FF;
+    background-color: #3399FF;
+    border-color: #3399FF;
     image: url(:/shadowlos/icons/minus.png);
 }
 
 QCheckBox::indicator:disabled,
 QGroupBox::indicator:disabled {
-    background-color: #0B0D0F;
-    border-color: #2E3438;
+    background-color: #0A0B0D;
+    border-color: #2F343D;
 }
 
 QCheckBox::indicator:checked:disabled,
 QGroupBox::indicator:checked:disabled {
-    background-color: #1A374D;
-    border-color: #1A374D;
+    background-color: #0B2A4A;
+    border-color: #0B2A4A;
     image: url(:/shadowlos/icons/check-disabled.png);
 }
 
 QRadioButton::indicator {
     width: 16px;
     height: 16px;
-    border: 1px solid #474D53;
+    border: 1px solid #4B535D;
     border-radius: 9px;
-    background-color: #111517;
+    background-color: #121519;
 }
 
 QRadioButton::indicator:hover {
-    border-color: #33A5FF;
+    border-color: #3399FF;
 }
 
 QRadioButton::indicator:checked {
-    background-color: #33A5FF;
-    border-color: #33A5FF;
+    background-color: #3399FF;
+    border-color: #3399FF;
     image: url(:/shadowlos/icons/radio-dot.png);
 }
 
 QRadioButton::indicator:disabled {
-    background-color: #0B0D0F;
-    border-color: #2E3438;
+    background-color: #0A0B0D;
+    border-color: #2F343D;
 }
 
 /* ------------------------------------------------------------ group boxes */
 
 QGroupBox {
-    background-color: #111517;
-    border: 1px solid #1A2023;
+    background-color: #121519;
+    border: 1px solid #1A1E23;
     border-radius: 16px;
     margin-top: 22px;
     padding: 14px 10px 10px 10px;
@@ -1031,34 +1031,34 @@ QGroupBox::title {
     subcontrol-position: top left;
     left: 12px;
     padding: 0px 4px;
-    color: #C7CDD1;
+    color: #C5CBD3;
 }
 
 /* ------------------------------------------------------------ item views */
 
 QAbstractItemView {
-    background-color: #111517;
-    alternate-background-color: #161A1D;
+    background-color: #121519;
+    alternate-background-color: #16191E;
     color: #FFFFFF;
-    border: 1px solid #2E3438;
+    border: 1px solid #2F343D;
     border-radius: 10px;
-    gridline-color: #2E3438;
-    selection-background-color: #1A374D;
+    gridline-color: #2F343D;
+    selection-background-color: #0B2A4A;
     selection-color: #FFFFFF;
     outline: 0;
 }
 
 QAbstractItemView::item:selected {
-    background-color: #1A374D;
+    background-color: #0B2A4A;
     color: #FFFFFF;
 }
 
 QAbstractItemView::item:hover:!selected {
-    background-color: #1A2023;
+    background-color: #1A1E23;
 }
 
 QAbstractItemView::item:disabled {
-    color: #5E676E;
+    color: #687382;
 }
 
 QHeaderView {
@@ -1067,12 +1067,12 @@ QHeaderView {
 }
 
 QHeaderView::section {
-    background-color: #1A2023;
-    color: #C7CDD1;
+    background-color: #1A1E23;
+    color: #C5CBD3;
     font-size: 10px;
     font-weight: 500;
     border: none;
-    border-bottom: 1px solid #2E3438;
+    border-bottom: 1px solid #2F343D;
     padding: 2px 12px;
 }
 
@@ -1093,9 +1093,9 @@ QHeaderView::down-arrow {
 }
 
 QTableCornerButton::section {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     border: none;
-    border-bottom: 1px solid #2E3438;
+    border-bottom: 1px solid #2F343D;
 }
 
 QTreeView::branch {
@@ -1134,19 +1134,19 @@ QScrollBar:horizontal {
 }
 
 QScrollBar::handle:vertical {
-    background-color: #2E3438;
+    background-color: #2F343D;
     border-radius: 3px;
     min-height: 32px;
 }
 
 QScrollBar::handle:horizontal {
-    background-color: #2E3438;
+    background-color: #2F343D;
     border-radius: 3px;
     min-width: 32px;
 }
 
 QScrollBar::handle:hover {
-    background-color: #474D53;
+    background-color: #4B535D;
 }
 
 QScrollBar::add-line,
@@ -1177,12 +1177,12 @@ QSplitter::handle:horizontal {
 }
 
 QSplitter::handle:hover {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     border-radius: 3px;
 }
 
 QProgressBar {
-    background-color: #1A2023;
+    background-color: #1A1E23;
     border: none;
     border-radius: 6px;
     color: #FFFFFF;
@@ -1191,18 +1191,18 @@ QProgressBar {
 }
 
 QProgressBar::chunk {
-    background-color: #33A5FF;
+    background-color: #3399FF;
     border-radius: 6px;
 }
 
 QSlider::groove:horizontal {
     height: 4px;
-    background-color: #2E3438;
+    background-color: #2F343D;
     border-radius: 2px;
 }
 
 QSlider::sub-page:horizontal {
-    background-color: #33A5FF;
+    background-color: #3399FF;
     border-radius: 2px;
 }
 
@@ -1242,7 +1242,7 @@ QFrame#slStatusPanel[slWide="true"] QToolButton[slRole="link"] {
 }
 
 QFrame#slViewItem:focus {
-    background-color: #232A2E;
+    background-color: #23282F;
 }
 
 /* The traffic speed in the bottom bar (Продвинутый). */

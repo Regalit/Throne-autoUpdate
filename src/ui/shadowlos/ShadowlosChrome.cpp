@@ -50,7 +50,6 @@
 #include <QMenu>
 #include <QImageReader>
 #include <QMouseEvent>
-#include <QMovie>
 #include <QPainter>
 #include <QTransform>
 #include <QPointer>
@@ -63,6 +62,7 @@
 #include <QTabWidget>
 #include <QTableView>
 #include <QTextBrowser>
+#include <QHash>
 #include <QTimer>
 #include <algorithm>
 #include <QToolButton>
@@ -144,9 +144,9 @@ namespace Shadowlos::ChromeImpl {
         if (!active) dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark ? 1 : 0;
 #endif
         // COLORREF is 0x00BBGGRR.
-        const unsigned long caption = active ? 0x000F0D0Bul : kColorDefault; // #0B0D0F
+        const unsigned long caption = active ? 0x000D0B0Aul : kColorDefault; // #0A0B0D
         const unsigned long text = active ? 0x00FFFFFFul : kColorDefault;
-        const unsigned long border = active ? 0x0023201Aul : kColorDefault;  // #1A2023
+        const unsigned long border = active ? 0x00231E1Aul : kColorDefault;  // #1A1E23
 
         void *hwnd = reinterpret_cast<void *>(window->winId());
         setAttribute(hwnd, kUseImmersiveDarkMode, &dark, sizeof(dark));
@@ -276,9 +276,9 @@ namespace Shadowlos::ChromeImpl {
             QLinearGradient ring(outer.topLeft(), outer.bottomLeft());
             QColor outline;
             if (disabled) {
-                ring.setColorAt(0, hex(0x111517));
-                ring.setColorAt(1, hex(0x1A2023));
-                outline = hex(0x2E3438);
+                ring.setColorAt(0, hex(0x121519));
+                ring.setColorAt(1, hex(0x1A1E23));
+                outline = hex(0x2F343D);
             } else {
                 ring.setColorAt(0, mix(0x2E6B1F, 0x0072CC));
                 ring.setColorAt(1, mix(0x1F4A16, 0x1A374D));
@@ -292,8 +292,8 @@ namespace Shadowlos::ChromeImpl {
             const qreal inset = side * 3.5 / 64.0;
             const QRectF inner = outer.adjusted(inset, inset, -inset, -inset);
             QLinearGradient disc(inner.topLeft(), inner.bottomLeft());
-            disc.setColorAt(0, disabled ? hex(0x0B0D0F) : mix(0x86D75E, 0x33A5FF));
-            disc.setColorAt(1, disabled ? hex(0x111517) : mix(0x5DB83A, 0x008FFF));
+            disc.setColorAt(0, disabled ? hex(0x0A0B0D) : mix(0x86D75E, 0x33A5FF));
+            disc.setColorAt(1, disabled ? hex(0x121519) : mix(0x5DB83A, 0x008FFF));
             p.setPen(Qt::NoPen);
             p.setBrush(disc);
             p.drawEllipse(inner);
@@ -323,7 +323,7 @@ namespace Shadowlos::ChromeImpl {
                           static_cast<int>(-kSpan * 16));
             }
 
-            const QColor glyph = disabled ? hex(0x474D53) : QColor(Qt::white);
+            const QColor glyph = disabled ? hex(0x4B535D) : QColor(Qt::white);
 
             // Power symbol, 28px in the design: an open ring with a stroke through the gap.
             const qreal g = side * 28.0 / 64.0;
@@ -348,11 +348,11 @@ namespace Shadowlos::ChromeImpl {
     // rows those read poorly, so they are swapped for the design's status colours.
     QColor designLatencyColor(const QColor &c) {
         switch (c.rgb() & 0xFFFFFFu) {
-            case 0x008000u: return hex(0x86D75E); // Qt::darkGreen: fast
-            case 0x808000u: return hex(0xFFC633); // Qt::darkYellow: slow
-            case 0xFF0000u: return hex(0xFF453A); // Qt::red: very slow
-            case 0x008080u: return hex(0x33A5FF); // Qt::darkCyan: connect-only
-            case 0x808080u: return hex(0x5E676E); // Qt::darkGray: failed
+            case 0x008000u: return hex(0x66D68B); // Qt::darkGreen: fast
+            case 0x808000u: return hex(0xF9B61A); // Qt::darkYellow: slow
+            case 0xFF0000u: return hex(0xEC3C45); // Qt::red: very slow
+            case 0x008080u: return hex(0x3399FF); // Qt::darkCyan: connect-only
+            case 0x808080u: return hex(0x687382); // Qt::darkGray: failed
             default: return {};
         }
     }
@@ -376,13 +376,13 @@ namespace Shadowlos::ChromeImpl {
 
         void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
             const bool running = Shadowlos::Chrome::ThemeActive() && isRunningRow(index);
-            if (running) painter->fillRect(option.rect, hex(0x1A374D));
+            if (running) painter->fillRect(option.rect, hex(0x0B2A4A));
             if (!paintKeptColour(painter, option, index)) QStyledItemDelegate::paint(painter, option, index);
             if (!running) return;
 
             // After the base paint, which draws the sheet's row separator over the bottom edge.
             painter->save();
-            painter->setPen(QPen(hex(0x33A5FF), 1));
+            painter->setPen(QPen(hex(0x3399FF), 1));
             const QRect r = option.rect.adjusted(0, 0, -1, -1);
             painter->drawLine(r.topLeft(), r.topRight());
             painter->drawLine(r.bottomLeft(), r.bottomRight());
@@ -485,7 +485,7 @@ namespace Shadowlos::ChromeImpl {
             label->setToolTip(tip.isEmpty() || tip == line ? line : line + QLatin1Char('\n') + tip);
             return;
         }
-        label->setText(QStringLiteral("%1<br><span style=\"color:#8A949B; font-size:%3px; font-weight:400\">%2</span>")
+        label->setText(QStringLiteral("%1<br><span style=\"color:#8792A1; font-size:%3px; font-weight:400\">%2</span>")
                            .arg(main.toHtmlEscaped(), sub.toHtmlEscaped())
                            .arg(wide ? 13 : 11));
         label->setToolTip(tip);
@@ -843,79 +843,191 @@ namespace Shadowlos::ChromeImpl {
 
     // ---------------------------------------------------------------- mascot
 
-    // The running deer of the Telegram Mini App at the status card's right edge. Off: its first
-    // frame, still; connecting or connected: the run in a loop; off again: back to frame 0. It
-    // pauses while the window is hidden or minimized.
+    // The deer of the Android app (0.69.0, the design library's variant 3) at the status card's
+    // right edge. Two strips of frames (res/shadowlos/mascot/webp_to_sheet.py), 12 fps:
+    // stand.png: frame 0 is the standing pose, frames 1-3 take it into run frame 0;
+    // run.png: the run, 20 frames (two strides).
     //
-    // The Mini App's file is an animated WebP; our static Qt has no qwebp plugin but has qgif,
-    // so it ships as a GIF of the same frames (res/shadowlos/mascot/webp_to_gif.py) laid on the
-    // card's colour. Mirrored here, as the Mini App does (-scale-x-100), so it runs left to
-    // right. Frames are decoded one at a time (no frame cache) and only the frame on screen is
-    // kept, scaled once to the area's device pixels.
+    // Off: the standing pose, still. Connecting or connected: stand frames 1-3, then the run in a
+    // loop. Off again: the stride is never cut: the deer runs on to the next run frame closest
+    // to the standing pose (kStops), plays stand frames 3-1 back and rests. A change in the middle
+    // of a transition turns it around from the same frame. Error (the last connect failed): the
+    // standing pose tinted red, shading kept. A 2px ground line under it fades out at both ends,
+    // blue, or red on error.
+    //
+    // A frame is counted only while the deer moves and the window is on screen; a still deer costs
+    // no timer. Frames are scaled once to the area's device pixels.
     class Mascot final : public QWidget {
     public:
+        enum class Mood { Idle, Active, Error };
+
         explicit Mascot(QWidget *parent) : QWidget(parent) {
             setObjectName(QStringLiteral("slMascot"));
             setAttribute(Qt::WA_TransparentForMouseEvents);
-            m_movie = new QMovie(QStringLiteral(":/shadowlos/mascot/moose.gif"), QByteArray(), this);
-            m_movie->setCacheMode(QMovie::CacheNone);
-            QObject::connect(m_movie, &QMovie::frameChanged, this, [this](int) {
-                m_scaled = QPixmap();
-                update();
-            });
-            if (!m_movie->isValid()) {
-                qWarning().noquote() << "[mascot] cannot play the deer; image formats:"
+            m_stand = split(QStringLiteral(":/shadowlos/mascot/stand.png"));
+            m_run = split(QStringLiteral(":/shadowlos/mascot/run.png"));
+            if (m_stand.isEmpty() || m_run.isEmpty()) {
+                qWarning().noquote() << "[mascot] cannot load the deer; image formats:"
                                      << QImageReader::supportedImageFormats().join(' ');
             }
-            m_movie->jumpToFrame(0);
+            m_timer = new QTimer(this);
+            m_timer->setTimerType(Qt::PreciseTimer);
+            m_timer->setInterval(1000 / kFps);
+            QObject::connect(m_timer, &QTimer::timeout, this, [this] {
+                step();
+                update();
+                if (m_phase == Phase::Rest) m_timer->stop();
+            });
         }
 
+        // The area is the card's height tall; the deer's frames are 7:5.
         void setSide(int side) {
-            if (size() == QSize(side, side)) return;
-            setFixedSize(side, side);
-            m_scaled = QPixmap();
+            const QSize want(side * 7 / 5, side);
+            if (size() == want) return;
+            setFixedSize(want);
+            m_cache.clear();
             update();
         }
 
-        // running: the VPN is connecting or connected. shown: the window is on screen.
-        void sync(bool running, bool shown) {
-            if (!running) {
-                if (m_movie->state() != QMovie::NotRunning) m_movie->stop();
-                if (m_movie->currentFrameNumber() != 0) m_movie->jumpToFrame(0);
-                return;
+        // mood: what the VPN does. shown: the window is on screen.
+        void sync(Mood mood, bool shown) {
+            if (m_stand.isEmpty() || m_run.isEmpty()) return;
+            const bool moodChanged = mood != m_mood;
+            m_mood = mood;
+            if (wantRun() && m_phase == Phase::Rest) {
+                m_phase = Phase::Rising;
+                m_index = 0;
             }
-            if (!shown) {
-                if (m_movie->state() == QMovie::Running) m_movie->setPaused(true);
-                return;
-            }
-            if (m_movie->state() == QMovie::Paused) m_movie->setPaused(false);
-            else if (m_movie->state() == QMovie::NotRunning) m_movie->start();
+            if (m_phase == Phase::Rest || !shown) m_timer->stop();
+            else if (!m_timer->isActive()) m_timer->start();
+            if (moodChanged) update();
         }
 
-        bool running() const { return m_movie->state() == QMovie::Running; }
+        // The deer is not at rest (rising, running, running on to a stop or settling).
+        bool running() const { return m_phase != Phase::Rest; }
 
     protected:
         void paintEvent(QPaintEvent *) override {
-            const qreal dpr = devicePixelRatioF();
-            const QSize px = (QSizeF(size()) * dpr).toSize();
-            if (m_scaled.isNull() || m_scaledFor != px) {
-                const QImage frame = m_movie->currentImage();
-                if (frame.isNull()) return;
-                m_scaled = QPixmap::fromImage(frame.scaled(px, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-                m_scaled.setDevicePixelRatio(dpr);
-                m_scaledFor = px;
-            }
             QPainter p(this);
-            const QSizeF shown = QSizeF(m_scaled.size()) / dpr;
-            // Mirrored about the area's vertical centre line.
-            p.setTransform(QTransform(-1, 0, 0, 1, width(), 0));
-            p.drawPixmap(QPointF((width() - shown.width()) / 2, (height() - shown.height()) / 2), m_scaled);
+            p.setRenderHint(QPainter::Antialiasing);
+            const bool red = m_mood == Mood::Error && m_phase == Phase::Rest;
+            // The ground: 2px, 3px above the bottom, faded to nothing at both ends.
+            const QColor ground = red ? QColor(0xEC, 0x3C, 0x45) : QColor(0x33, 0x99, 0xFF);
+            QLinearGradient g(0, 0, width(), 0);
+            QColor clear = ground;
+            clear.setAlpha(0);
+            g.setColorAt(0, clear);
+            g.setColorAt(0.5, ground);
+            g.setColorAt(1, clear);
+            const int groundY = height() - 4;
+            p.fillRect(QRect(0, groundY, width(), 2), g);
+
+            const QPixmap px = frame(m_phase == Phase::Running, m_index, red);
+            if (px.isNull()) return;
+            const QSizeF shown = QSizeF(px.size()) / px.devicePixelRatio();
+            // Standing on the ground line, centred.
+            p.drawPixmap(QPointF((width() - shown.width()) / 2, groundY + 1 - shown.height()), px);
         }
 
     private:
-        QMovie *m_movie = nullptr;
-        QPixmap m_scaled;
-        QSize m_scaledFor;
+        enum class Phase { Rest, Rising, Running, Settling };
+        static constexpr int kFps = 12;
+        static constexpr int kStops[] = {0, 10};
+
+        static QList<QImage> split(const QString &path) {
+            QList<QImage> out;
+            const QImage strip(path);
+            if (strip.isNull()) return out;
+            const int w = strip.height() * 7 / 5;
+            for (int x = 0; x + w <= strip.width(); x += w) out.append(strip.copy(x, 0, w, strip.height()));
+            return out;
+        }
+
+        // The red deer: grey by luminance, times Red/500, brightened 1.8x (the Android matrix).
+        static QImage tinted(const QImage &src) {
+            QImage img = src.convertToFormat(QImage::Format_ARGB32);
+            for (int y = 0; y < img.height(); ++y) {
+                auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
+                for (int x = 0; x < img.width(); ++x) {
+                    const QRgb c = line[x];
+                    const double r = qRed(c), gr = qGreen(c), b = qBlue(c);
+                    line[x] = qRgba(qMin(255, int(0.3542 * r + 1.1914 * gr + 0.1203 * b)),
+                                    qMin(255, int(0.0900 * r + 0.3029 * gr + 0.0306 * b)),
+                                    qMin(255, int(0.1035 * r + 0.3483 * gr + 0.0352 * b)), qAlpha(c));
+                }
+            }
+            return img;
+        }
+
+        QPixmap frame(bool run, int index, bool red) {
+            const QList<QImage> &set = run ? m_run : m_stand;
+            if (set.isEmpty()) return {};
+            index %= set.size();
+            const qreal dpr = devicePixelRatioF();
+            const QSize px = (QSizeF(size().width(), size().height() - 3) * dpr).toSize();
+            if (m_cacheFor != px) {
+                m_cache.clear();
+                m_cacheFor = px;
+            }
+            const int key = (red ? 1000 : 0) + (run ? 100 : 0) + index;
+            if (const auto it = m_cache.constFind(key); it != m_cache.cend()) return it.value();
+            QImage img = set.at(index).scaled(px, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            if (red) img = tinted(img);
+            QPixmap out = QPixmap::fromImage(img);
+            out.setDevicePixelRatio(dpr);
+            m_cache.insert(key, out);
+            return out;
+        }
+
+        bool wantRun() const { return m_mood == Mood::Active; }
+
+        // One frame on.
+        void step() {
+            const int last = int(m_stand.size()) - 1;
+            switch (m_phase) {
+                case Phase::Rising:
+                    if (!wantRun()) {
+                        m_phase = Phase::Settling;
+                        --m_index;
+                    } else if (++m_index > last) {
+                        m_phase = Phase::Running;
+                        m_index = 0;
+                    }
+                    break;
+                case Phase::Settling:
+                    if (wantRun()) {
+                        m_phase = Phase::Rising;
+                        if (++m_index > last) {
+                            m_phase = Phase::Running;
+                            m_index = 0;
+                        }
+                    } else {
+                        --m_index;
+                    }
+                    break;
+                case Phase::Running:
+                    m_index = (m_index + 1) % int(m_run.size());
+                    if (!wantRun() && std::find(std::begin(kStops), std::end(kStops), m_index) != std::end(kStops)) {
+                        m_phase = Phase::Settling;
+                        m_index = last;
+                    }
+                    break;
+                case Phase::Rest:
+                    break;
+            }
+            if (m_phase == Phase::Settling && m_index <= 0) {
+                m_phase = Phase::Rest;
+                m_index = 0;
+            }
+        }
+
+        QList<QImage> m_stand, m_run;
+        QTimer *m_timer = nullptr;
+        Mood m_mood = Mood::Idle;
+        Phase m_phase = Phase::Rest;
+        int m_index = 0;
+        QHash<int, QPixmap> m_cache;
+        QSize m_cacheFor;
     };
 
     // The status card: the status in big type and one line under it («<server> · <ping> ms»
@@ -1150,6 +1262,7 @@ namespace Shadowlos::ChromeImpl {
             m_detail->setVisible(!detail.isEmpty());
             m_extra->setFullText(extra, extraTip);
             m_extra->setVisible(!extra.isEmpty() && !m_minimal);
+            m_problem = problem;
             if (m_extra->property("slError").toBool() != problem) {
                 m_extra->setProperty("slError", problem);
                 repolish(m_extra);
@@ -1218,8 +1331,9 @@ namespace Shadowlos::ChromeImpl {
             bool running = st == StartStopButton::State::Connecting || st == StartStopButton::State::Running;
             if (demoHas("on") || demoHas("busy")) running = true;
             else if (demoHas("off")) running = false;
+            const auto mood = running ? Mascot::Mood::Active : m_problem ? Mascot::Mood::Error : Mascot::Mood::Idle;
             const bool wasRunning = m_mascot->running();
-            m_mascot->sync(running, !hiddenNow());
+            m_mascot->sync(mood, !hiddenNow());
             if (wasRunning != m_mascot->running())
                 qDebug().noquote() << "[mascot]" << (m_mascot->running() ? "running" : "still");
         }
@@ -1240,6 +1354,7 @@ namespace Shadowlos::ChromeImpl {
         QLabel *m_action = nullptr;
         QProgressBar *m_progress = nullptr;
         Mascot *m_mascot = nullptr;
+        bool m_problem = false;
         QTimer *m_timer = nullptr;
         mutable int m_narrowMinWidth = 0;
         bool m_wide = false;
@@ -1430,7 +1545,7 @@ namespace Shadowlos::ChromeImpl {
             p.drawRoundedRect(track, track.height() / 2, track.height() / 2);
             const qreal d = track.height() - 4;
             const qreal x = m_on ? track.right() - 2 - d : track.left() + 2;
-            p.setBrush(m_on ? QColor(Qt::white) : hex(0xC7CDD1));
+            p.setBrush(m_on ? QColor(Qt::white) : hex(0xC5CBD3));
             p.drawEllipse(QRectF(x, track.top() + 2, d, d));
         }
 
@@ -2076,7 +2191,7 @@ namespace Shadowlos::Chrome {
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(Shadowlos::ChromeImpl::hex(0x33A5FF));
+        painter.setBrush(Shadowlos::ChromeImpl::hex(0x3399FF));
         if (pause) {
             painter.drawRoundedRect(QRectF(13, 10, 8, 28), 2, 2);
             painter.drawRoundedRect(QRectF(27, 10, 8, 28), 2, 2);
@@ -2159,7 +2274,7 @@ namespace Shadowlos::Chrome {
             const int px = simple ? 15 : 12;
             const int icon = simple ? 16 : 13;
             const QString text = QStringLiteral(
-                "<span style=\"color:#8A979D; font-size:%1px;\">Чтобы узнать, какие приложения открываются "
+                "<span style=\"color:#8792A1; font-size:%1px;\">Чтобы узнать, какие приложения открываются "
                 "через каждый сервер,<br>нажмите кнопку&nbsp;<img src=\":/shadowlos/icons/latency@2x.png\" "
                 "width=\"%2\" height=\"%2\" style=\"vertical-align:middle\">&nbsp;Замерить отклик</span>")
                 .arg(px).arg(icon);

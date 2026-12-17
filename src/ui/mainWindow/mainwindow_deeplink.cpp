@@ -19,6 +19,7 @@
 #include "include/sys/AutoRun.hpp"
 #include "include/ui/mainWindow/MainWindowInternal.h"
 #include "include/ui/setting/Icon.hpp"
+#include "include/ui/shadowlos/ShadowlosUpdater.hpp"
 #include "include/ui/utils/ProfilesTableModel.h"
 
 namespace {
@@ -382,7 +383,8 @@ void MainWindow::dialog_message_impl(MwMessage cmd, const QStringList &args) {
         break;
     case MwMessage::CoreStarted:
         Configs::IsAdmin(true);
-        if (settings->remember_enable && settings->remember_system_proxy) {
+        // Shadowlos: after «Обновить» the system proxy comes back as it was (ShadowlosUpdater).
+        if ((settings->remember_enable && settings->remember_system_proxy) || Shadowlos::Updater::TakeResumeSystemProxy()) {
             set_spmode_system_proxy(true, false);
         }
         if ((settings->remember_enable && settings->remember_tun) || settings->flag_restart_tun_on) {

@@ -37,4 +37,8 @@ namespace Shadowlos::Updater {
     // After an update: the profile that was running before it, once; -1 otherwise.
     int TakeResumeProfile();
 
+    // After an update: true once when the system proxy was on before it (TakeResumeProfile
+    // sets it; the TUN mode comes back through flag_restart_tun_on).
+    bool TakeResumeSystemProxy();
+
 } // namespace Shadowlos::Updater

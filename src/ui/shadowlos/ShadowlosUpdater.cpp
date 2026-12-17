@@ -716,6 +716,11 @@ namespace Shadowlos::Updater {
 #endif
     }
 
+    static bool &resumeSystemProxy() {
+        static bool on = false;
+        return on;
+    }
+
     int TakeResumeProfile() {
 #ifdef Q_OS_WIN
         const QString dir = pendingDir();
@@ -726,10 +731,27 @@ namespace Shadowlos::Updater {
         const int id = resume.readAll().trimmed().toInt(&ok);
         resume.close();
         resume.remove();
-        return ok ? id : -1;
+        if (!ok) return -1;
+        // The mode comes back with the profile, whatever «remember last state» says: before
+        // this the first connect after every update came up without TUN (or without the
+        // system proxy) and looked connected while nothing went through it. remember_tun and
+        // remember_system_proxy are saved each time the person flips a mode.
+        const auto &settings = Configs::dataManager->settingsRepo;
+        if (settings->remember_tun) settings->flag_restart_tun_on = true;
+        resumeSystemProxy() = settings->remember_system_proxy;
+        LOG_INFO(QStringLiteral("[update] resuming profile %1, tun %2, system proxy %3")
+                     .arg(id)
+                     .arg(settings->remember_tun ? "on" : "off", settings->remember_system_proxy ? "on" : "off"));
+        return id;
 #else
         return -1;
 #endif
+    }
+
+    bool TakeResumeSystemProxy() {
+        const bool on = resumeSystemProxy();
+        resumeSystemProxy() = false;
+        return on;
     }
 
 } // namespace Shadowlos::Updater

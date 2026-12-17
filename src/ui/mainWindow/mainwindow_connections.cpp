@@ -335,6 +335,8 @@ void MainWindow::UpdateConnectionList(const QList<Stats::ConnectionMetadata>& co
     if (connectionsModel == nullptr) return;
     connectionsModel->setConnections(connections, Stats::connection_lister->getSort(), Stats::connection_lister->isSortAscending());
     syncConnectionExpansion();
+    // Upstream 1.4.x «fix rare crash» (b8074099): lay the rows out now, not on a later paint.
+    ui->connections->doItemsLayout();
 }
 
 void MainWindow::syncConnectionExpansion()

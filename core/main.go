@@ -15,6 +15,7 @@ import (
 	"github.com/xtls/xray-core/core"
 
 	"ThroneCore/internal/boxmain"
+	"ThroneCore/internal/guard"
 	"ThroneCore/internal/ipc"
 	"ThroneCore/internal/parentcheck"
 	"ThroneCore/internal/rpc"
@@ -134,6 +135,12 @@ func main() {
 	// Shadowlos: the self-updater rides in the core binary (internal/selfupdate).
 	if len(os.Args) > 1 && os.Args[1] == "selfupdate" {
 		selfupdate.Main(os.Args[2:])
+	}
+	// Shadowlos: the kill switch («Не пускать без VPN», upstream 1.4.7's guard). Before anything
+	// prints: stdout is the guard's protocol channel (READY, ERROR, WARN, FAIL lines).
+	if len(os.Args) > 1 && os.Args[1] == "--guard" {
+		parentcheck.CheckParentProcess()
+		guard.Run(parentcheck.ParentPID)
 	}
 	defer func() {
 		if err := recover(); err != nil {

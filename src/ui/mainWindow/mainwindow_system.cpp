@@ -1,5 +1,6 @@
 #include "include/ui/mainwindow.h"
 #include "NkrVersion.h"
+#include "include/ui/shadowlos/ShadowlosKillSwitch.hpp"
 
 #include <QApplication>
 #include <QDesktopServices>
@@ -157,6 +158,7 @@ void MainWindow::prepare_exit()
     on_commitDataRequest();
     Configs::dataManager->settingsRepo->noSave = true; // don't change Configs::dataManager->settingsRepo after this line
     profile_stop(false, true);
+    Shadowlos::KillSwitch::Shutdown(); // Shadowlos: the guard removes its filters before the app goes
 
     runOnThread([=, this]()
     {
@@ -173,7 +175,7 @@ void MainWindow::on_menu_exit_triggered() {
     prepare_exit();
     if (exit_reason == ExitReason::RunUpdater) {
         // Shadowlos: `ThroneCore selfupdate apply` is already waiting for this process to end.
-    } else if (exit_reason == ExitReason::Restart || exit_reason == ExitReason::RestartWithTun || exit_reason == ExitReason::RestartWithDns) {
+    } else if (exit_reason == ExitReason::Restart || exit_reason == ExitReason::RestartWithTun || exit_reason == ExitReason::RestartWithDns || exit_reason == ExitReason::RestartElevated) {
         QDir::setCurrent(QApplication::applicationDirPath());
 
         auto arguments = Configs::dataManager->settingsRepo->argv;
@@ -185,7 +187,7 @@ void MainWindow::on_menu_exit_triggered() {
         }
         auto program = QApplication::applicationFilePath();
 
-        if (exit_reason == ExitReason::RestartWithTun || exit_reason == ExitReason::RestartWithDns) {
+        if (exit_reason == ExitReason::RestartWithTun || exit_reason == ExitReason::RestartWithDns || exit_reason == ExitReason::RestartElevated) {
             if (exit_reason == ExitReason::RestartWithTun) arguments << "-flag_restart_tun_on";
             if (exit_reason == ExitReason::RestartWithDns) arguments << "-flag_restart_dns_set";
 #ifdef Q_OS_WIN

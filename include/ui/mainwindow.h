@@ -91,6 +91,7 @@ enum class ExitReason {
     Restart,
     RestartWithTun,
     RestartWithDns,
+    RestartElevated, // Shadowlos: same arguments, as administrator (the kill switch)
 };
 
 class MainWindow : public QMainWindow {

@@ -107,6 +107,7 @@ namespace Configs {
             {"shadowlos_view", &shadowlos_view},
             {"shadowlos_send_journal", &shadowlos_send_journal},
             {"shadowlos_consent", &shadowlos_consent},
+            {"shadowlos_kill_switch", &shadowlos_kill_switch},
             {"inbound_socks_port",     &inbound_socks_port},
             {"mux_concurrency",        &mux_concurrency},
             {"test_concurrent",        &test_concurrent},

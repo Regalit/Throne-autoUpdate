@@ -3,6 +3,7 @@
 #include "include/ui/shadowlos/ShadowlosErrorText.hpp"
 #include "include/ui/shadowlos/ShadowlosFitScreen.hpp"
 #include "include/ui/shadowlos/ShadowlosJournal.hpp"
+#include "include/ui/shadowlos/ShadowlosKillSwitch.hpp"
 #include "include/ui/shadowlos/ShadowlosRouting.hpp"
 #include "include/global/ShadowlosBootstrap.hpp"
 
@@ -1208,6 +1209,20 @@ namespace Shadowlos::ChromeImpl {
             if (!p.note.isEmpty() && p.noteProblem) {
                 extra = p.note;
                 problem = true;
+            }
+            // «Не пускать без VPN»: say why there is no internet, or that the protection is not on.
+            if (KillSwitch::Enabled() && !p.busy) {
+                const auto ks = KillSwitch::Current();
+                if (ks == KillSwitch::State::Armed && st != StartStopButton::State::Running) {
+                    extra = QStringLiteral("Интернет заблокирован, чтобы не раскрыть ваш адрес. Включите VPN или выключите «Не пускать без VPN»");
+                    problem = true;
+                } else if (ks == KillSwitch::State::Failed) {
+                    extra = QStringLiteral("«Не пускать без VPN» не включился, пробуем ещё раз");
+                    problem = true;
+                } else if (ks == KillSwitch::State::NoAdmin) {
+                    extra = QStringLiteral("«Не пускать без VPN» работает только при запуске от имени администратора");
+                    problem = true;
+                }
             }
             // A click-to-test of the running server: upstream writes «Проверка» and then «Результат
             // теста: N ms» on label_running for a few seconds; the detail line shows it.
@@ -2487,6 +2502,24 @@ namespace Shadowlos::Chrome {
         for (QCheckBox *box : {ui->checkBox_VPN, ui->checkBox_SystemProxy, ui->system_dns}) {
             ui->verticalLayout_4->removeWidget(box);
             toggles->addWidget(makeToggleRow(modesCard, box));
+        }
+        {
+            // «Не пускать без VPN»: the kill switch (ShadowlosKillSwitch.cpp).
+            auto *box = new QCheckBox(QStringLiteral("Не пускать без VPN (интернет только через VPN)"), modesCard);
+            box->setObjectName(QStringLiteral("slKillSwitch"));
+            box->setToolTip(QStringLiteral("Интернет только через VPN. Если VPN отключится, интернет пропадёт, "
+                                           "чтобы не раскрыть ваш адрес. Нужен запуск от имени администратора."));
+            box->setChecked(KillSwitch::Enabled());
+            // clicked, not toggled: setChecked from the code below must not ask again.
+            QObject::connect(box, &QCheckBox::clicked, box, [box](bool on) {
+                const bool ok = KillSwitch::SetEnabled(on);
+                if (box->isChecked() != (ok ? on : !on)) box->setChecked(ok ? on : !on);
+            });
+            KillSwitch::OnChanged([box = QPointer<QCheckBox>(box)] {
+                if (box && box->isChecked() != KillSwitch::Enabled()) box->setChecked(KillSwitch::Enabled());
+            });
+            toggles->addWidget(makeToggleRow(modesCard, box));
+            KillSwitch::Install();
         }
         if (QAction *consent = Shadowlos::Journal::ConsentAction()) {
             auto *box = new QCheckBox(QStringLiteral("Улучшение обхода (отправлять отчёты о блокировках)"), modesCard);

@@ -88,6 +88,7 @@ namespace Configs {
         QString shadowlos_full_geometry; // saveGeometry() of the full view, kept while the minimal view is shown (base64)
         int shadowlos_send_journal = 0; // «Улучшение обхода» switch: the anonymous daily summary (both builds) and, in dev, the error journal; counts only once shadowlos_consent is 1
         int shadowlos_consent = 0; // the consent window's answer: 0 never answered, 1 «Да» (or the switch turned on since), 2 «Нет»
+        int shadowlos_kill_switch = 0; // «Не пускать без VPN»: 1 keeps upstream's guard (WFP filters) armed while the app runs
         QString shadowlos_consent_version; // the app version the consent window was last answered for
         QString mux_protocol = "smux";
         bool mux_padding = false;

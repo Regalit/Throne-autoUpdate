@@ -52,6 +52,9 @@ QIcon Icon::GetTrayIcon(TrayIconStatus status) {
 
 QIcon Icon::GetTaskbarIcon(TrayIconStatus status) {
     const auto &settings = Configs::dataManager->settingsRepo;
+    // Shadowlos: the window and the taskbar show the app icon (res/Throne.ico's art); the
+    // connection state stays on the tray icon.
+    if (!settings->use_custom_icons) return QIcon(QStringLiteral(":/Throne/ShadowLos.png"));
     // The bundled icon only: a custom PNG has no room for the padding macOS adds in the dock.
     if (settings->use_custom_icons && !settings->follow_status_in_taskbar) {
         return QIcon(QStringLiteral(":/Throne/Throne.png"));

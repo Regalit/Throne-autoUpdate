@@ -122,7 +122,8 @@ jobs:
             dest_suffix: linux-amd64
             common: linux-amd64
             launcher: ccache
-          # What Shadowlos actually ships for Linux: small, uses the system's Qt 6.
+          # Needs Qt 6 installed on the user's system; kept as a release asset only. Users get
+          # the linux-amd64 build above, which carries its own Qt (usr/lib, usr/plugins).
           - platform: ubuntu-22.04
             qt_version: "6.2.0"
             target: x86_64
@@ -277,20 +278,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir out
-          for target in windows-amd64 linux-amd64-system-qt; do
+          for target in windows-amd64 linux-amd64 linux-amd64-system-qt; do
             cp "artifacts/Throne-${{ github.sha }}-${target}/artifacts.tgz" "out/Throne-${{ inputs.tag }}-${target}.tgz"
           done
           # A prod build also gets the archives shadowlos's client image pins
           # (client/throne-release.env, fetch-throne.sh): each unpacks to Shadowlos/ with
           # only what the users' archive ships, plus their SHA256SUMS.
           if [ "${{ inputs.channel }}" = prod ]; then
-            for target in windows-amd64 linux-amd64-system-qt; do
+            for target in windows-amd64 linux-amd64; do
               rm -rf pkg && mkdir -p pkg/Shadowlos src
               tar xzf "artifacts/Throne-${{ github.sha }}-${target}/artifacts.tgz" -C src
               case $target in
                 windows-amd64) cp src/deployment/$target/ShadowLosThrone.exe src/deployment/$target/ThroneCore.exe pkg/Shadowlos/
                                name=windows ;;
-                *)             cp src/deployment/$target/Throne src/deployment/$target/ThroneCore src/deployment/$target/Throne.png pkg/Shadowlos/
+                # The bundled-Qt build: a system without Qt 6 (most desktops) could not start
+                # the system-Qt one. usr/ holds its Qt libraries and plugins.
+                *)             cp -R src/deployment/$target/Throne src/deployment/$target/ThroneCore src/deployment/$target/Throne.png src/deployment/$target/usr pkg/Shadowlos/
                                name=linux ;;
               esac
               tar czf "out/shadowlos-throne-${{ inputs.tag }}-$name-amd64.tgz" -C pkg Shadowlos

@@ -236,6 +236,27 @@ namespace Configs {
             return twin;
         }
 
+        // Shadowlos «Не пускать без VPN» (ShadowlosKillSwitch.cpp): nothing may leave with the user's
+        // own address, so the profile's «direct» rules go through the tunnel. LAN and private
+        // addresses stay direct (printers, the router page).
+        bool shadowlosAllViaTunnel(const BuildContext &ctx) {
+            return !ctx.forTest && dataManager->settingsRepo->shadowlos_kill_switch != 0;
+        }
+
+        QJsonArray directRulesViaTunnel(const QJsonArray &rules) {
+            QJsonArray res;
+            for (const auto &value : rules) {
+                auto rule = value.toObject();
+                const auto action = rule.value("action").toString();
+                if ((action.isEmpty() || action == "route") && rule.value("outbound").toString() == tags::direct &&
+                    !rule.value("ip_is_private").toBool()) {
+                    rule["outbound"] = tags::proxy;
+                }
+                res.append(rule);
+            }
+            return res;
+        }
+
         // Twins must stay below the sniff rule, or UDP would reach them before it has a domain.
         QJsonArray withL3BridgeTwins(const QJsonArray &rules) {
             QJsonArray res;
@@ -2072,6 +2093,7 @@ namespace Configs {
 
             auto profileRules = routeChain->isRaw ? rawRouteObj.value("rules").toArray()
                                                   : routeChain->get_route_rules(false, routeDeps.outboundMap);
+            if (shadowlosAllViaTunnel(ctx)) profileRules = directRulesViaTunnel(profileRules);
             if (ctx.l3Bridge) profileRules = withL3BridgeTwins(profileRules);
 
             QJsonObject extraCoreDirect;
@@ -2105,11 +2127,12 @@ namespace Configs {
             }
 
             const int defOut = routeChain->defaultOutboundID;
-            const QString finalTag = routeChain->isRaw
+            QString finalTag = routeChain->isRaw
                 ? (rawRouteObj.contains("final") ? rawRouteObj.value("final").toString() : QString(tags::proxy))
                 : defOut == blockID       ? QString(tags::direct)
                 : defOut == warpBypassID  ? QString(settings.enable_warp ? tags::warpBypass : tags::proxy)
                                           : outboundIDToString(defOut);
+            if (shadowlosAllViaTunnel(ctx) && finalTag == tags::direct && defOut != blockID) finalTag = tags::proxy;
 
             // An endpoint rule the user positioned already emitted this tag's gate.
             auto carriesGate = [](const QJsonArray &rules, const QString &tag) {

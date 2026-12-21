@@ -211,6 +211,14 @@ namespace Shadowlos::KillSwitch {
             stop();
             setState(State::Off);
         }
+        // «direct» rules go through the tunnel only while the switch is on (generate.cpp):
+        // a running connection takes the new routes now.
+        if (s->started_id >= 0) {
+            if (auto *window = GetMainWindow()) {
+                const int id = s->started_id;
+                QTimer::singleShot(0, window, [window, id] { window->profile_start(id); });
+            }
+        }
         return true;
     }
 

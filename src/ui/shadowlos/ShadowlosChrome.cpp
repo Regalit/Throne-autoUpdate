@@ -1470,7 +1470,7 @@ namespace Shadowlos::ChromeImpl {
         QList<QPointer<QToolButton>> viewWords;
         // Dev builds: «Улучшение обхода [switch]» in the bottom bar and what follows it
         // (Обычный), the toggle row in the toggles card (Продвинутый).
-        QPointer<QWidget> improveSep, improveLabel, improveSwitch, improveHint, badgeSep, badge, improveRow;
+        QPointer<QWidget> improveSep, improveLabel, improveSwitch, improveHint, badgeSep, badge, improveRow, killRow;
         QPointer<QToolButton> viewButton;
         QPointer<StatusCard> status;
         QList<QPointer<ViewItem>> items;
@@ -1601,6 +1601,9 @@ namespace Shadowlos::ChromeImpl {
         show(s.badgeSep, hasSwitch && bar && on);
         show(s.badge, s.badge != nullptr && on && bar);
         show(s.improveRow, false);
+        // «Не пускать без VPN» only in Продвинутый (Ivan 2026-12-21); the protection itself keeps
+        // working in every view once it is on.
+        show(s.killRow, advanced);
     }
 
 
@@ -2518,7 +2521,9 @@ namespace Shadowlos::Chrome {
             KillSwitch::OnChanged([box = QPointer<QCheckBox>(box)] {
                 if (box && box->isChecked() != KillSwitch::Enabled()) box->setChecked(KillSwitch::Enabled());
             });
-            toggles->addWidget(makeToggleRow(modesCard, box));
+            s.killRow = makeToggleRow(modesCard, box);
+            s.killRow->hide();
+            toggles->addWidget(s.killRow);
             KillSwitch::Install();
         }
         if (QAction *consent = Shadowlos::Journal::ConsentAction()) {

@@ -800,7 +800,7 @@ namespace Configs {
                 {"server", settings.ntp_server_address},
                 {"server_port", settings.ntp_server_port},
                 {"interval", settings.ntp_interval},
-                {"detour", (settings.ntp_outbound == tags::proxy && !ctx.forTest) ? tags::proxy : tags::direct},
+                {"detour", ((settings.ntp_outbound == tags::proxy || shadowlosAllViaTunnel(ctx)) && !ctx.forTest) ? tags::proxy : tags::direct},
             };
         }
 
@@ -1098,12 +1098,16 @@ namespace Configs {
                 independentCache = true;
             }
 
+            // «Не пускать без VPN»: names of «direct» sites resolve over the tunnel too, like their traffic.
             if (dns.needDirectDnsRules) {
-                appendDnsRoutingRules(rules, dns.direct, tags::dnsDirect, settings.direct_dns_disable_ipv6);
+                if (shadowlosAllViaTunnel(ctx))
+                    appendDnsRoutingRules(rules, dns.direct, remoteDnsTag, settings.remote_dns_disable_ipv6);
+                else
+                    appendDnsRoutingRules(rules, dns.direct, tags::dnsDirect, settings.direct_dns_disable_ipv6);
             }
 
             // A test box builds no dns-remote server at all, so its fall-through goes out direct.
-            const bool useDirectFinalDNS = ctx.forTest || settings.dns_final_out == tags::direct;
+            const bool useDirectFinalDNS = ctx.forTest || (settings.dns_final_out == tags::direct && !shadowlosAllViaTunnel(ctx));
 
             if (!ctx.forTest && dns.needProxyDnsRules && useDirectFinalDNS) {
                 appendDnsRoutingRules(rules, dns.proxy, remoteDnsTag, settings.remote_dns_disable_ipv6);
@@ -1986,7 +1990,8 @@ namespace Configs {
                                 {"tag", get_rule_set_name(item)},
                                 {"format", "binary"},
                                 {"url", item},
-                                {"download_detour", tags::direct},
+                                // «Не пускать без VPN»: not over the user's own address either.
+                                {"download_detour", shadowlosAllViaTunnel(ctx) ? tags::proxy : tags::direct},
                             };
                 }
                 else

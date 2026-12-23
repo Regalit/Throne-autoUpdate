@@ -214,6 +214,10 @@ namespace Shadowlos::SupportLogs {
 
     namespace {
         // One POST; [done] gets the HTTP status (0: no answer, -1: no subscription in this app).
+        // Not an HTTP code: a 429 that asks to wait a minute, not a day.
+        constexpr int kTooOften = 1429;
+        constexpr int kShortRetryAfter = 3600;
+
         void post(QObject *owner, const QString &log, std::function<void(int status)> done) {
             QString token;
             if (!Shadowlos::ApiToken(&token)) {
@@ -231,9 +235,16 @@ namespace Shadowlos::SupportLogs {
             auto *reply = nam(owner)->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
             QObject::connect(reply, &QNetworkReply::finished, owner, [reply, done] {
                 reply->deleteLater();
-                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                // Two kinds of 429: the day's limit (Retry-After until UTC midnight) and the
+                // request rate (Retry-After 60). Only the second is worth trying again.
+                if (status == 429) {
+                    bool ok = false;
+                    const int after = reply->rawHeader("Retry-After").trimmed().toInt(&ok);
+                    if (ok && after <= kShortRetryAfter) status = kTooOften;
+                }
                 Shadowlos::Journal::Event("app", "support-logs", status == 200 ? "ok" : "fail",
-                                          status ? QStringLiteral("HTTP %1").arg(status) : reply->errorString());
+                                          status ? QStringLiteral("HTTP %1").arg(status == kTooOften ? 429 : status) : reply->errorString());
                 done(status);
             });
         }
@@ -285,7 +296,8 @@ namespace Shadowlos::SupportLogs {
             }
             savePending(log);
             QString why = QStringLiteral("нет связи");
-            if (status != 0) why = QStringLiteral("сервер недоступен");
+            if (status == kTooOften) why = QStringLiteral("слишком часто");
+            else if (status != 0) why = QStringLiteral("сервер недоступен");
             if (w) toast(w, a, false, QStringLiteral("Логи не отправлены: %1").arg(why),
                          QStringLiteral("Отправим сами, когда получится."));
         });

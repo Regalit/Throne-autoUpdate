@@ -1069,17 +1069,6 @@ namespace Shadowlos::ChromeImpl {
                 emit ui->data_view->anchorClicked(QUrl(link));
             });
             text->addWidget(m_action);
-            // «Отправить логи в поддержку» (ShadowlosSupportLogs.cpp), under the status.
-            m_support = new QLabel(this);
-            m_support->setObjectName(QStringLiteral("slSupportLink"));
-            m_support->setProperty("slRole", "statusAction");
-            m_support->setTextFormat(Qt::RichText);
-            m_support->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
-            m_support->setText(QStringLiteral("Что-то не работает? <a href=\"sl:support-logs\">Отправить логи в поддержку</a>"));
-            QObject::connect(m_support, &QLabel::linkActivated, this, [this](const QString &) {
-                Shadowlos::SupportLogs::Show(window());
-            });
-            text->addWidget(m_support);
             m_progress = new QProgressBar(this);
             m_progress->setObjectName(QStringLiteral("slStatusProgress"));
             m_progress->setTextVisible(false);
@@ -1306,7 +1295,6 @@ namespace Shadowlos::ChromeImpl {
                 m_action->setToolTip(p.reasons.join(QStringLiteral(", ")));
             }
             m_action->setVisible(restart);
-            m_support->setVisible(!restart && !m_minimal);
 
             if (total == 0) {
                 m_progress->hide();
@@ -1380,7 +1368,6 @@ namespace Shadowlos::ChromeImpl {
         ElideLabel *m_detail = nullptr;
         WrapLabel *m_extra = nullptr;
         QLabel *m_action = nullptr;
-        QLabel *m_support = nullptr;
         QProgressBar *m_progress = nullptr;
         Mascot *m_mascot = nullptr;
         bool m_problem = false;
@@ -2235,6 +2222,21 @@ namespace Shadowlos::Chrome {
         return QIcon(pixmap);
     }
 
+    // An arrow up, the design's blue, for «Отправить в поддержку».
+    QIcon sendGlyph() {
+        QPixmap pixmap(48, 48);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPen pen(Shadowlos::ChromeImpl::hex(0x3399FF), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        painter.setPen(pen);
+        painter.drawLine(QPointF(24, 38), QPointF(24, 11));
+        painter.drawPolyline(QPolygonF({QPointF(12, 22), QPointF(24, 10), QPointF(36, 22)}));
+        painter.end();
+        pixmap.setDevicePixelRatio(2);
+        return QIcon(pixmap);
+    }
+
     // Pause / resume for the log, in the corner of the Logs / Apps tabs while Logs is open.
     // Paused, new lines still arrive but the view holds still (MainWindow::flush_log_batch
     // reads slLogPaused); resuming jumps to the newest line.
@@ -2255,7 +2257,35 @@ namespace Shadowlos::Chrome {
         };
         sync();
         repolish(button);
-        tabs->setCornerWidget(button, Qt::TopRightCorner);
+        // «Отправить в поддержку» left of it (ShadowlosSupportLogs.cpp, mockup-logs-v2.png).
+        auto *corner = new QWidget(tabs);
+        auto *cornerRow = new QHBoxLayout(corner);
+        cornerRow->setContentsMargins(0, 0, 0, 0);
+        cornerRow->setSpacing(8);
+        auto *send = new QToolButton(corner);
+        send->setObjectName(QStringLiteral("slLogSupport"));
+        send->setProperty("slRole", "pill");
+        send->setIconSize(QSize(16, 16));
+        send->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        send->setCursor(Qt::PointingHandCursor);
+        send->setText(QStringLiteral("Отправить в поддержку"));
+        send->setIcon(sendGlyph());
+        repolish(send);
+        QObject::connect(send, &QToolButton::clicked, send, [send, log] {
+            send->setEnabled(false);
+            send->setText(QStringLiteral("Отправляем…"));
+            QPointer<QToolButton> b(send);
+            Shadowlos::SupportLogs::Send(send->window(), log, [b] {
+                if (!b) return;
+                b->setEnabled(true);
+                b->setText(QStringLiteral("Отправить в поддержку"));
+            });
+        });
+        button->setParent(corner);
+        cornerRow->addWidget(send);
+        cornerRow->addWidget(button);
+        tabs->setCornerWidget(corner, Qt::TopRightCorner);
+        corner->show();
         button->show();
         QObject::connect(button, &QToolButton::clicked, button, [log, sync] {
             const bool paused = !log->property("slLogPaused").toBool();
@@ -2263,11 +2293,11 @@ namespace Shadowlos::Chrome {
             sync();
             if (!paused) log->verticalScrollBar()->setValue(log->verticalScrollBar()->maximum());
         });
-        const auto showForLog = [tabs, log, button](int index) {
+        const auto showForLog = [tabs, log, corner](int index) {
             QWidget *page = tabs->widget(index);
-            button->setVisible(page != nullptr && page->isAncestorOf(log));
+            corner->setVisible(page != nullptr && page->isAncestorOf(log));
         };
-        QObject::connect(tabs, &QTabWidget::currentChanged, button, showForLog);
+        QObject::connect(tabs, &QTabWidget::currentChanged, corner, showForLog);
         showForLog(tabs->currentIndex());
     }
 
@@ -2502,7 +2532,9 @@ namespace Shadowlos::Chrome {
         auto *policyAction = new QAction(QStringLiteral("Политика конфиденциальности"), ui->menu_program);
         QObject::connect(policyAction, &QAction::triggered, window, [window] { Shadowlos::Journal::ShowPrivacyPolicy(window); });
         auto *supportAction = new QAction(QStringLiteral("Отправить логи в поддержку"), ui->menu_program);
-        QObject::connect(supportAction, &QAction::triggered, window, [window] { Shadowlos::SupportLogs::Show(window); });
+        QObject::connect(supportAction, &QAction::triggered, window, [window, ui] {
+            Shadowlos::SupportLogs::Send(window, ui->masterLogBrowser);
+        });
         ui->menu_program->insertAction(ui->actionRestart_Proxy, supportAction);
         ui->menu_program->insertAction(ui->actionRestart_Proxy, policyAction);
         ui->menu_program->insertSeparator(ui->actionRestart_Proxy);

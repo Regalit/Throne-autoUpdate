@@ -19,10 +19,8 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QStandardPaths>
 #include <QSysInfo>
 #include <QTimer>
 #include <QToolButton>
@@ -60,42 +58,40 @@ namespace Shadowlos::SupportLogs {
             return list.isEmpty() ? QString() : list.first().absoluteFilePath();
         }
 
-        QString desktopFileName() {
-            return QStringLiteral("shadowlos-logs-%1.txt").arg(QDateTime::currentDateTime().toString(QStringLiteral("ddMM-HHmm")));
+        // A log that could not go out waits here and is sent again by itself (Ivan 23.12: no
+        // extra steps for the person). One at a time, the newest press wins; dropped after
+        // kPendingDays.
+        constexpr qint64 kPendingDays = 3;
+        constexpr int kRetryMs = 5 * 60 * 1000;
+
+        QString pendingPath() { return QDir(Logging::LogDir()).absoluteFilePath(QStringLiteral("support-pending.json")); }
+
+        void savePending(const QString &log) {
+            QSaveFile f(pendingPath());
+            if (!f.open(QIODevice::WriteOnly)) return;
+            f.write(QJsonDocument(QJsonObject{{"at", QDateTime::currentSecsSinceEpoch()}, {"log", log}}).toJson(QJsonDocument::Compact));
+            f.commit();
         }
 
-        // Saved for the user to attach by hand: the Desktop, else Documents, else home.
-        QString saveFallback(const QString &log, bool *onDesktop) {
-            QString dir;
-            for (const auto where : {QStandardPaths::DesktopLocation, QStandardPaths::DocumentsLocation}) {
-                const QString d = QStandardPaths::writableLocation(where);
-                if (!d.isEmpty() && QDir(d).exists()) {
-                    dir = d;
-                    break;
-                }
+        bool loadPending(QString *log) {
+            QFile f(pendingPath());
+            if (!f.open(QIODevice::ReadOnly)) return false;
+            const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            const qint64 at = o.value(QStringLiteral("at")).toInteger();
+            if (QDateTime::currentSecsSinceEpoch() - at > kPendingDays * 86400 || o.value(QStringLiteral("log")).toString().isEmpty()) {
+                QFile::remove(pendingPath());
+                return false;
             }
-            if (dir.isEmpty()) dir = QDir::homePath();
-            *onDesktop = dir == QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
-            const QString path = QDir(dir).absoluteFilePath(desktopFileName());
-            QSaveFile f(path);
-            if (!f.open(QIODevice::WriteOnly)) return {};
-            f.write(log.toUtf8());
-            return f.commit() ? path : QString();
-        }
-
-        void showFile(const QString &path) {
-#ifdef Q_OS_WIN
-            QProcess::startDetached(QStringLiteral("explorer.exe"), {QStringLiteral("/select,"), QDir::toNativeSeparators(path)});
-#else
-            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
-#endif
+            *log = o.value(QStringLiteral("log")).toString();
+            return true;
         }
 
         // The result popup (mockup-logs-v2.png): a card in the top right corner of the logs
         // area when it is on screen, else of the window. Success closes itself.
         class Toast : public QFrame {
         public:
-            Toast(QWidget *window, QWidget *anchor, bool ok, const QString &title, const QString &text, const QString &file)
+            Toast(QWidget *window, QWidget *anchor, bool ok, const QString &title, const QString &text, bool chatLink)
                 : QFrame(window) {
                 setObjectName(QStringLiteral("slSupportToast"));
                 setStyleSheet(QStringLiteral(
@@ -121,20 +117,16 @@ namespace Shadowlos::SupportLogs {
                 t->setObjectName(QStringLiteral("t"));
                 col->addWidget(t);
                 QString body = text.toHtmlEscaped();
-                if (!ok) {
-                    QStringList links;
-                    if (!file.isEmpty()) links << QStringLiteral("<a href=\"file\">Показать файл</a>");
-                    links << QStringLiteral("<a href=\"chat\">Открыть чат поддержки</a>");
-                    body += QStringLiteral("<br>") + links.join(QStringLiteral("&nbsp;&nbsp;&nbsp;&nbsp;"));
-                }
+                const bool noBody = body.isEmpty() && !chatLink;
+                if (chatLink) body += QStringLiteral("<br><a href=\"chat\">Открыть чат поддержки</a>");
                 auto *sub = new QLabel(body, this);
                 sub->setObjectName(QStringLiteral("s"));
                 sub->setTextFormat(Qt::RichText);
                 sub->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
-                connect(sub, &QLabel::linkActivated, this, [file](const QString &link) {
-                    if (link == QLatin1String("file")) showFile(file);
-                    else QDesktopServices::openUrl(QUrl(QLatin1String(SupportChatUrl)));
+                connect(sub, &QLabel::linkActivated, this, [](const QString &) {
+                    QDesktopServices::openUrl(QUrl(QLatin1String(SupportChatUrl)));
                 });
+                sub->setVisible(!noBody);
                 col->addWidget(sub);
                 row->addLayout(col, 1);
                 auto *close = new QToolButton(this);
@@ -158,18 +150,9 @@ namespace Shadowlos::SupportLogs {
         QPointer<Toast> g_toast;
         bool g_busy = false;
 
-        void toast(QWidget *window, QWidget *anchor, bool ok, const QString &title, const QString &text, const QString &file = {}) {
+        void toast(QWidget *window, QWidget *anchor, bool ok, const QString &title, const QString &text, bool chatLink = false) {
             if (g_toast) g_toast->deleteLater();
-            g_toast = new Toast(window, anchor, ok, title, text, file);
-        }
-
-        void failed(QWidget *window, QWidget *anchor, const QString &why, const QString &log) {
-            bool onDesktop = false;
-            const QString path = saveFallback(log, &onDesktop);
-            const QString where = path.isEmpty() ? QStringLiteral("Сохранить файл не удалось, напишите в чат поддержки.")
-                                  : onDesktop    ? QStringLiteral("Файл сохранён на рабочий стол.")
-                                                 : QStringLiteral("Файл сохранён: %1").arg(QDir::toNativeSeparators(path));
-            toast(window, anchor, false, QStringLiteral("Логи не отправлены: %1").arg(why), where, path);
+            g_toast = new Toast(window, anchor, ok, title, text, chatLink);
         }
 
         QNetworkAccessManager *nam(QObject *owner) {
@@ -220,49 +203,77 @@ namespace Shadowlos::SupportLogs {
 
     bool Busy() { return g_busy; }
 
+    namespace {
+        // One POST; [done] gets the HTTP status (0: no answer, -1: no subscription in this app).
+        void post(QObject *owner, const QString &log, std::function<void(int status)> done) {
+            QString token;
+            if (!Shadowlos::ApiToken(&token)) {
+                done(-1);
+                return;
+            }
+            QNetworkRequest request(QUrl(QLatin1String(Shadowlos::ApiBase) + QLatin1String(kPath)));
+            request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+            request.setRawHeader("Authorization", "Sl-Sub " + token.toUtf8());
+            request.setRawHeader("X-Sl-Install-Id", Shadowlos::InstallId().toUtf8());
+            request.setRawHeader("X-Sl-Platform", "windows");
+            // The server reads for up to 2 min and sends to Telegram for up to 40 s.
+            request.setTransferTimeout(200 * 1000);
+            const QJsonObject body{{"app_version", QStringLiteral(NKR_VERSION)}, {"log", log}};
+            auto *reply = nam(owner)->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+            QObject::connect(reply, &QNetworkReply::finished, owner, [reply, done] {
+                reply->deleteLater();
+                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                Shadowlos::Journal::Event("app", "support-logs", status == 200 ? "ok" : "fail",
+                                          status ? QStringLiteral("HTTP %1").arg(status) : reply->errorString());
+                done(status);
+            });
+        }
+
+        void retryPending(QObject *owner) {
+            QString log;
+            if (g_busy || !loadPending(&log)) return;
+            g_busy = true;
+            post(owner, log, [](int status) {
+                g_busy = false;
+                // Taken, or refused for good (a bad packet, no subscription): stop trying.
+                if (status == 200 || status == 400 || status == 401 || status == 413 || status == -1) QFile::remove(pendingPath());
+            });
+        }
+    } // namespace
+
+    void Install(QWidget *window) {
+        auto *timer = new QTimer(window);
+        timer->setInterval(kRetryMs);
+        QObject::connect(timer, &QTimer::timeout, window, [window] { retryPending(window); });
+        timer->start();
+        QTimer::singleShot(60 * 1000, window, [window] { retryPending(window); });
+    }
+
     void Send(QWidget *window, QWidget *anchor, std::function<void()> done) {
         if (g_busy || window == nullptr) return;
         g_busy = true;
         const QString log = Collect();
-        QString token;
-        if (!Shadowlos::ApiToken(&token)) {
-            g_busy = false;
-            failed(window, anchor, QStringLiteral("программа скачана не из нашего бота"), log);
-            if (done) done();
-            return;
-        }
-        QNetworkRequest request(QUrl(QLatin1String(Shadowlos::ApiBase) + QLatin1String(kPath)));
-        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-        request.setRawHeader("Authorization", "Sl-Sub " + token.toUtf8());
-        request.setRawHeader("X-Sl-Install-Id", Shadowlos::InstallId().toUtf8());
-        request.setRawHeader("X-Sl-Platform", "windows");
-        // The server reads for up to 2 min and sends to Telegram for up to 40 s.
-        request.setTransferTimeout(200 * 1000);
-        const QJsonObject body{{"app_version", QStringLiteral(NKR_VERSION)}, {"log", log}};
-        auto *reply = nam(window)->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
         QPointer<QWidget> w(window), a(anchor);
-        QObject::connect(reply, &QNetworkReply::finished, window, [reply, log, w, a, done] {
-            reply->deleteLater();
+        post(window, log, [log, w, a, done](int status) {
             g_busy = false;
-            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            Shadowlos::Journal::Event("app", "support-logs", status == 200 ? "ok" : "fail",
-                                      status ? QStringLiteral("HTTP %1").arg(status) : reply->errorString());
             if (done) done();
-            if (!w) return;
             if (status == 200) {
-                const QString code = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("code")).toString();
-                toast(w, a, true, QStringLiteral("Логи отправлены в поддержку"),
-                      code.isEmpty() ? QStringLiteral("Поддержка напишет вам в Telegram.")
-                                     : QStringLiteral("Номер %1. Поддержка напишет вам в Telegram.").arg(code));
+                QFile::remove(pendingPath());
+                if (w) toast(w, a, true, QStringLiteral("Логи отправлены в поддержку"), QString());
                 return;
             }
-            QString why;
-            if (status == 0) why = QStringLiteral("нет связи");
-            else if (status == 429) why = QStringLiteral("сегодня уже отправляли несколько раз");
-            else if (status == 401) why = QStringLiteral("сервер не узнал подписку");
-            else if (status == 404 || status == 502 || status == 503) why = QStringLiteral("отправка сейчас недоступна");
-            else why = QStringLiteral("ошибка сервера %1").arg(status);
-            failed(w, a, why, log);
+            if (status == -1) {
+                // No subscription: nothing to send with. The only case with a step for the person.
+                if (w) toast(w, a, false, QStringLiteral("Логи не отправлены"),
+                             QStringLiteral("Программа скачана не из нашего бота."), true);
+                return;
+            }
+            savePending(log);
+            QString why = QStringLiteral("нет связи");
+            if (status == 429) why = QStringLiteral("сегодня уже отправляли несколько раз");
+            else if (status != 0) why = QStringLiteral("сервер недоступен");
+            if (w) toast(w, a, false, QStringLiteral("Логи не отправлены: %1").arg(why),
+                         QStringLiteral("Отправим сами, когда получится."));
         });
     }
 

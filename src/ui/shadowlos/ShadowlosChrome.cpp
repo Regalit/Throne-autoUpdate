@@ -2536,6 +2536,7 @@ namespace Shadowlos::Chrome {
             Shadowlos::SupportLogs::Send(window, ui->masterLogBrowser);
         });
         ui->menu_program->insertAction(ui->actionRestart_Proxy, supportAction);
+        Shadowlos::SupportLogs::Install(window);
         ui->menu_program->insertAction(ui->actionRestart_Proxy, policyAction);
         ui->menu_program->insertSeparator(ui->actionRestart_Proxy);
 

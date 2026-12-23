@@ -98,8 +98,9 @@ namespace Shadowlos::Journal {
         static const Rx domain(QStringLiteral(R"(\b(?:[a-z0-9-]+\.)+(?:xn--[a-z0-9-]{2,59}|[a-z]{2,24})\b)"), CI);
         // Lookarounds, not \b: hex glued to a word (hash_<64 hex>) is still a key.
         static const Rx hex(QStringLiteral(R"((?<![0-9a-f])[0-9a-f]{32,}(?![0-9a-f]))"), CI);
-        // \Users\<name>\ in either slash style; a name with spaces only up to the next slash.
-        static const Rx userDir(QStringLiteral(R"(([\\/])Users([\\/])(?:[^\\/"'<>\r\n]{1,64}?(?=[\\/])|[^\\/\s"'<>]+))"), CI);
+        // \Users\<name>\ in either slash style, doubled too (C:\\Users\\ in quoted Go/Qt text);
+        // a name with spaces only up to the next slash.
+        static const Rx userDir(QStringLiteral(R"(([\\/])Users([\\/]+)(?:[^\\/"'<>\r\n]{1,64}?(?=[\\/])|[^\\/\s"'<>]+))"), CI);
         static const Rx base64(QStringLiteral(R"([A-Za-z0-9+/_-]{32,}={0,2})"));
 
         // WireGuard names its peer by public key, often cut short ("peer(bmXO...)").

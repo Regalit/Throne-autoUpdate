@@ -119,6 +119,8 @@ set(PROJECT_SOURCES
         src/ui/shadowlos/ShadowlosFitScreen.cpp
         include/ui/shadowlos/ShadowlosKillSwitch.hpp
         src/ui/shadowlos/ShadowlosKillSwitch.cpp
+        include/ui/shadowlos/ShadowlosSupportLogs.hpp
+        src/ui/shadowlos/ShadowlosSupportLogs.cpp
         src/global/Utils.cpp
         include/global/Logger.hpp
         src/global/Logger.cpp
@@ -662,6 +664,7 @@ set_property(SOURCE src/ui/shadowlos/ShadowlosConsent.cpp PROPERTY SKIP_UNITY_BU
 set_property(SOURCE src/ui/shadowlos/ShadowlosErrorText.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 set_property(SOURCE src/ui/shadowlos/ShadowlosImprove.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 set_property(SOURCE src/ui/shadowlos/ShadowlosKillSwitch.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+set_property(SOURCE src/ui/shadowlos/ShadowlosSupportLogs.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 
 # Verified to link. OMIT_VIRTUALTABLE/VIEW/ANALYZE/CTE/WINDOWFUNC/DECLTYPE all break this build.
 target_compile_definitions(Throne PRIVATE

@@ -4,6 +4,7 @@
 #include "include/ui/shadowlos/ShadowlosFitScreen.hpp"
 #include "include/ui/shadowlos/ShadowlosJournal.hpp"
 #include "include/ui/shadowlos/ShadowlosKillSwitch.hpp"
+#include "include/ui/shadowlos/ShadowlosSupportLogs.hpp"
 #include "include/ui/shadowlos/ShadowlosRouting.hpp"
 #include "include/global/ShadowlosBootstrap.hpp"
 
@@ -1068,6 +1069,17 @@ namespace Shadowlos::ChromeImpl {
                 emit ui->data_view->anchorClicked(QUrl(link));
             });
             text->addWidget(m_action);
+            // «Отправить логи в поддержку» (ShadowlosSupportLogs.cpp), under the status.
+            m_support = new QLabel(this);
+            m_support->setObjectName(QStringLiteral("slSupportLink"));
+            m_support->setProperty("slRole", "statusAction");
+            m_support->setTextFormat(Qt::RichText);
+            m_support->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+            m_support->setText(QStringLiteral("Что-то не работает? <a href=\"sl:support-logs\">Отправить логи в поддержку</a>"));
+            QObject::connect(m_support, &QLabel::linkActivated, this, [this](const QString &) {
+                Shadowlos::SupportLogs::Show(window());
+            });
+            text->addWidget(m_support);
             m_progress = new QProgressBar(this);
             m_progress->setObjectName(QStringLiteral("slStatusProgress"));
             m_progress->setTextVisible(false);
@@ -1294,6 +1306,7 @@ namespace Shadowlos::ChromeImpl {
                 m_action->setToolTip(p.reasons.join(QStringLiteral(", ")));
             }
             m_action->setVisible(restart);
+            m_support->setVisible(!restart && !m_minimal);
 
             if (total == 0) {
                 m_progress->hide();
@@ -1367,6 +1380,7 @@ namespace Shadowlos::ChromeImpl {
         ElideLabel *m_detail = nullptr;
         WrapLabel *m_extra = nullptr;
         QLabel *m_action = nullptr;
+        QLabel *m_support = nullptr;
         QProgressBar *m_progress = nullptr;
         Mascot *m_mascot = nullptr;
         bool m_problem = false;
@@ -2487,6 +2501,9 @@ namespace Shadowlos::Chrome {
         // «Политика конфиденциальности» in Программа, above Перезапуск/Выход (both builds).
         auto *policyAction = new QAction(QStringLiteral("Политика конфиденциальности"), ui->menu_program);
         QObject::connect(policyAction, &QAction::triggered, window, [window] { Shadowlos::Journal::ShowPrivacyPolicy(window); });
+        auto *supportAction = new QAction(QStringLiteral("Отправить логи в поддержку"), ui->menu_program);
+        QObject::connect(supportAction, &QAction::triggered, window, [window] { Shadowlos::SupportLogs::Show(window); });
+        ui->menu_program->insertAction(ui->actionRestart_Proxy, supportAction);
         ui->menu_program->insertAction(ui->actionRestart_Proxy, policyAction);
         ui->menu_program->insertSeparator(ui->actionRestart_Proxy);
 

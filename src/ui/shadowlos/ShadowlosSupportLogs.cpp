@@ -195,8 +195,17 @@ namespace Shadowlos::SupportLogs {
                                          std::pair{qEnvironmentVariable("COMPUTERNAME"), QStringLiteral("<pc>")},
                                          std::pair{qEnvironmentVariable("USERNAME"), QStringLiteral("<user>")},
                                          std::pair{qEnvironmentVariable("USER"), QStringLiteral("<user>")}}) {
-            // Names this short would hit ordinary words.
-            if (name.trimmed().size() >= 3) clean.replace(name, mark, Qt::CaseInsensitive);
+            // Short or generic names ("User", "Admin") would hit ordinary words and the
+            // marks themselves; the \Users\<name>\ folder is masked by Scrub anyway.
+            static const QStringList generic = {QStringLiteral("user"), QStringLiteral("users"), QStringLiteral("admin"),
+                                                QStringLiteral("administrator"), QStringLiteral("owner"), QStringLiteral("guest"),
+                                                QStringLiteral("desktop"), QStringLiteral("laptop"), QStringLiteral("home"),
+                                                QStringLiteral("root"), QStringLiteral("pc"), QStringLiteral("пользователь")};
+            const QString n = name.trimmed();
+            if (n.size() < 3 || generic.contains(n.toLower())) continue;
+            const QRegularExpression word(QStringLiteral("(?<![\\w])%1(?![\\w])").arg(QRegularExpression::escape(n)),
+                                          QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+            clean.replace(word, mark);
         }
         return clean;
     }
@@ -235,8 +244,8 @@ namespace Shadowlos::SupportLogs {
             g_busy = true;
             post(owner, log, [](int status) {
                 g_busy = false;
-                // Taken, or refused for good (a bad packet, no subscription): stop trying.
-                if (status == 200 || status == 400 || status == 401 || status == 413 || status == -1) QFile::remove(pendingPath());
+                // Taken, or refused for good (a bad packet, no subscription, today's limit): stop trying.
+                if (status == 200 || status == 400 || status == 401 || status == 413 || status == 429 || status == -1) QFile::remove(pendingPath());
             });
         }
     } // namespace
@@ -268,10 +277,15 @@ namespace Shadowlos::SupportLogs {
                              QStringLiteral("Программа скачана не из нашего бота."), true);
                 return;
             }
+            if (status == 429) {
+                // Today's limit: not kept for later, or the resend would get round it.
+                if (w) toast(w, a, false, QStringLiteral("Логи не отправлены: сегодня уже отправляли несколько раз"),
+                             QStringLiteral("Попробуйте завтра."));
+                return;
+            }
             savePending(log);
             QString why = QStringLiteral("нет связи");
-            if (status == 429) why = QStringLiteral("сегодня уже отправляли несколько раз");
-            else if (status != 0) why = QStringLiteral("сервер недоступен");
+            if (status != 0) why = QStringLiteral("сервер недоступен");
             if (w) toast(w, a, false, QStringLiteral("Логи не отправлены: %1").arg(why),
                          QStringLiteral("Отправим сами, когда получится."));
         });

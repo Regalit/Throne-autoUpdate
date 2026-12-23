@@ -20,6 +20,7 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QSysInfo>
@@ -203,7 +204,18 @@ namespace Shadowlos::SupportLogs {
         part(QStringLiteral("более ранняя часть этого запуска (throne.log.1)"), tailOf(QDir(dir).absoluteFilePath(QStringLiteral("throne.log.1")), kPreviousTail));
         const QString crashed = newestCrashedLog(dir);
         if (!crashed.isEmpty()) part(QStringLiteral("последний аварийный запуск (%1)").arg(QFileInfo(crashed).fileName()), tailOf(crashed, kCrashedTail));
-        return Shadowlos::Journal::Scrub(out);
+        QString clean = Shadowlos::Journal::Scrub(out);
+        // The computer and account names, wherever they stand (Scrub only takes \Users\<name>\).
+        static const QRegularExpression home(QStringLiteral(R"((/home/)[^/\s"'<>]+)"));
+        clean.replace(home, QStringLiteral("\\1<user>"));
+        for (const auto &[name, mark] : {std::pair{QSysInfo::machineHostName(), QStringLiteral("<pc>")},
+                                         std::pair{qEnvironmentVariable("COMPUTERNAME"), QStringLiteral("<pc>")},
+                                         std::pair{qEnvironmentVariable("USERNAME"), QStringLiteral("<user>")},
+                                         std::pair{qEnvironmentVariable("USER"), QStringLiteral("<user>")}}) {
+            // Names this short would hit ordinary words.
+            if (name.trimmed().size() >= 3) clean.replace(name, mark, Qt::CaseInsensitive);
+        }
+        return clean;
     }
 
     bool Busy() { return g_busy; }

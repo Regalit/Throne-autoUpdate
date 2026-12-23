@@ -37,10 +37,10 @@ namespace Shadowlos::SupportLogs {
 
     namespace {
         constexpr auto kPath = "/api/mobile/support-logs";
-        // The server takes 2 MB; the parts share what is left after the header.
-        constexpr qint64 kCurrentTail = 1200 * 1024;
-        constexpr qint64 kPreviousTail = 300 * 1024;
-        constexpr qint64 kCrashedTail = 300 * 1024;
+        // About 1 MB in all: people press this on bad links (the server takes 2 MB).
+        constexpr qint64 kCurrentTail = 700 * 1024;
+        constexpr qint64 kPreviousTail = 150 * 1024;
+        constexpr qint64 kCrashedTail = 150 * 1024;
         constexpr int kNoteMax = 500;
 
         QString tailOf(const QString &path, qint64 max) {
@@ -238,7 +238,8 @@ namespace Shadowlos::SupportLogs {
                 request.setRawHeader("Authorization", "Sl-Sub " + token.toUtf8());
                 request.setRawHeader("X-Sl-Install-Id", Shadowlos::InstallId().toUtf8());
                 request.setRawHeader("X-Sl-Platform", "windows");
-                request.setTransferTimeout(60 * 1000);
+                // The server reads for up to 2 min and sends to Telegram for up to 40 s.
+                request.setTransferTimeout(200 * 1000);
                 const QJsonObject body{{"app_version", QStringLiteral(NKR_VERSION)}, {"note", note()}, {"log", log}};
                 auto *reply = m_nam->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
                 QPointer<Dialog> self(this);

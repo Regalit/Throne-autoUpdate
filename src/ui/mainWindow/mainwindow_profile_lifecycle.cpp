@@ -234,6 +234,8 @@ void MainWindow::profile_start(int _id) {
     if (Configs::dataManager->settingsRepo->prepare_exit) return;
     // Shadowlos: a build the update channel no longer supports installs its update first.
     if (Shadowlos::Updater::MustUpdateBeforeConnect()) return;
+    // Shadowlos dev: once a version in TUN mode, a direct speed look (<= 5 s) before connecting.
+    if (Shadowlos::Journal::DiagHoldConnect([this, _id] { profile_start(_id); })) return;
 #ifdef Q_OS_LINUX
     if (Configs::dataManager->settingsRepo->enable_dns_server && Configs::dataManager->settingsRepo->dns_server_listen_port <= 1024) {
         if (!get_elevated_permissions()) {

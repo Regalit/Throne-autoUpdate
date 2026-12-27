@@ -888,6 +888,41 @@ namespace Shadowlos::Journal {
 #endif
     }
 
+    bool DiagHoldConnect(std::function<void()> connect) {
+        auto *set = settings();
+        auto &s = st();
+        if (!ConsentOn() || !s.window || !s.nam || !set->spmode_vpn || TunnelActive() || s.directBusy) return false;
+        if (set->shadowlos_diag_direct_version == QStringLiteral(NKR_VERSION)) return false;
+        set->shadowlos_diag_direct_version = QStringLiteral(NKR_VERSION);
+        set->Save();
+        if (set->shadowlos_kill_switch) {
+            // The guard keeps the real address closed while the app runs: nothing to measure.
+            Event("diag", "speed", "fail", QStringLiteral("path=direct trigger=preconnect skipped=kill_switch"));
+            return false;
+        }
+        s.directBusy = true;
+        auto once = std::make_shared<bool>(false);
+        const auto go = [once, connect] {
+            if (*once) return;
+            *once = true;
+            connect();
+        };
+        // The connect goes on after 5 s whatever the measure does (coordinator 27.12).
+        QTimer::singleShot(kSpeedMs + 200, s.window, go);
+        const CpuClock cpu0 = cpuNow();
+        download(QNetworkProxy(QNetworkProxy::NoProxy), kSpeedBytes, [cpu0, go](const Measure &m) {
+            st().directBusy = false;
+            QString net;
+            st().lastDirectNet = CurrentNetworkKey(&net);
+            Event("diag", "speed", m.bytes > 0 ? "ok" : "fail",
+                  QStringLiteral("path=direct trigger=preconnect net=%1 ").arg(q(net)) + measureFields(m) + u' ' +
+                      cpuFields(cpu0, cpuNow()) + QStringLiteral(" loss_pct=-1 ping_ms=-1 wifi_signal=-1"),
+                  m.err, m.totalMs);
+            go();
+        });
+        return true;
+    }
+
     void DiagConnectStart(bool automatic) {
         if (!qApp) return;
         QMetaObject::invokeMethod(qApp, [automatic] {

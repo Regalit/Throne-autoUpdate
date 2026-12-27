@@ -173,6 +173,7 @@ namespace Configs {
             {"shadowlos_consent_version",  &shadowlos_consent_version},
             {"shadowlos_diag_env_version", &shadowlos_diag_env_version},
             {"shadowlos_diag_env_day",     &shadowlos_diag_env_day},
+            {"shadowlos_diag_direct_version", &shadowlos_diag_direct_version},
             {"mw_size",                    &mw_size},
             {"vpn_impl",                   &vpn_implementation},
             {"vpn_tun_ipv4_cidr",          &vpn_tun_ipv4_cidr},

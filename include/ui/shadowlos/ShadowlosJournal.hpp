@@ -250,6 +250,11 @@ namespace Shadowlos::Journal {
     void DiagConnectEnd(bool ok, const QString &cls);
     void DiagDisconnect(bool crash, bool manual);
 
+    // TUN mode, the first «Вкл» of a version: a direct speed look (at most 5 s) runs before
+    // the connect, then [connect] runs whatever the result. True when it took the connect
+    // over (the caller returns); false: connect now. UI thread.
+    bool DiagHoldConnect(std::function<void()> connect);
+
     // The proxy traffic of the last second, from the stats thread. Thread-safe.
     void DiagTrafficSecond(qint64 up, qint64 down);
 
@@ -284,6 +289,7 @@ namespace Shadowlos::Journal {
     inline void CoreLog(const QString &) {}
     inline void NetEvent(const QString &, const QJsonObject &) {}
     inline void DiagTrafficSecond(qint64, qint64) {}
+    inline bool DiagHoldConnect(std::function<void()>) { return false; }
     inline void InstallImprovePage(QWidget *, QMenu *) {}
 
 #endif

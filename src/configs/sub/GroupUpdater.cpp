@@ -585,7 +585,8 @@ namespace Subscription {
         if (!resp.error.isEmpty()) {
             MW_show_log("<<<<<<<< " + QObject::tr("Requesting subscription %1 error: %2").arg(name, resp.error + "\n" + resp.data));
             // Shadowlos dev journal: the subscription (our sign-in) failed at this step.
-            Shadowlos::Journal::Event("diag", "login", "fail", QStringLiteral("what=subscription stage=fetch"), resp.error.left(200));
+            // Only once the user has pressed «Вкл» this run: nothing is collected before (Ivan 27.12).
+            if (Shadowlos::Journal::ConnectCount() > 0) Shadowlos::Journal::Event("diag", "login", "fail", QStringLiteral("what=subscription stage=fetch"), resp.error.left(200));
             return false;
         }
         body = std::move(resp.data);
@@ -884,7 +885,7 @@ namespace Subscription {
         // Stamped only once the update went through, so an interrupted one is retried instead of counting as fresh.
         group->sub_last_update = QDateTime::currentSecsSinceEpoch();
         groupsRepo->Save(group);
-        Shadowlos::Journal::Event("diag", "login", "ok", QStringLiteral("what=subscription stage=applied servers=%1").arg(group->Profiles().size()));
+        if (Shadowlos::Journal::ConnectCount() > 0) Shadowlos::Journal::Event("diag", "login", "ok", QStringLiteral("what=subscription stage=applied servers=%1").arg(group->Profiles().size()));
 
         MW_show_log("<<<<<<<< " + QObject::tr("Change of %1:").arg(group->name) + "\n" + change_text);
         if (showDiff && settings->sub_show_change_popup) {

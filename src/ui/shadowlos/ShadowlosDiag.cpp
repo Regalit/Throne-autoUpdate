@@ -101,8 +101,10 @@ namespace Shadowlos::Journal {
         constexpr auto kUploadUrl = "https://speed.cloudflare.com/__up";
         constexpr qint64 kUploadBytes = 2 * 1000 * 1000;
         constexpr qint64 kUploadBytesCdn = 500 * 1000;
-        constexpr auto kCompareUrl = "https://speed.cloudflare.com/__down?bytes=3000000";
-        constexpr int kCompareMs = 5000;
+        // The core's own default test file host (upstream simple_dl_url); Cloudflare's __down
+        // answered the core with a 4.7 KB page.
+        constexpr auto kCompareUrl = "http://cachefly.cachefly.net/10mb.test";
+        constexpr int kCompareMs = 4000;
         constexpr int kCompareMax = 3;
 
         struct Site {
@@ -529,7 +531,11 @@ namespace Shadowlos::Journal {
 
         QNetworkProxy tunnelProxy() {
             if (tunMode()) return QNetworkProxy(QNetworkProxy::NoProxy);
-            return QNetworkProxy(QNetworkProxy::Socks5Proxy, settings()->inbound_address, quint16(settings()->inbound_socks_port));
+            // The mixed inbound as an HTTP proxy, like the DNS warm-up (Qt's SOCKS5 got
+            // «Connection closed» there on the 1.0.47-dev test).
+            QString host = settings()->inbound_address;
+            if (host.isEmpty() || host == QStringLiteral("0.0.0.0") || host == QStringLiteral("::")) host = QStringLiteral("127.0.0.1");
+            return QNetworkProxy(QNetworkProxy::HttpProxy, host, quint16(settings()->inbound_socks_port));
         }
 
         void runDirect(const QString &trigger) {
@@ -617,6 +623,7 @@ namespace Shadowlos::Journal {
             nam->setProxy(proxy);
             QNetworkRequest req{QUrl(QString::fromLatin1(kUploadUrl))};
             req.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/octet-stream"));
+            req.setHeader(QNetworkRequest::UserAgentHeader, QByteArrayLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"));
             req.setTransferTimeout(kSpeedMs + 5000);
             auto clock = std::make_shared<QElapsedTimer>();
             clock->start();
@@ -816,6 +823,7 @@ namespace Shadowlos::Journal {
         }
 
         bool envWrittenThisRun = false;
+        bool pressPending = false; // the first «Вкл» of the day started; its connect has not come up yet
 
     } // namespace
 
@@ -863,6 +871,7 @@ namespace Shadowlos::Journal {
             if (reason.isEmpty()) return;
             markPressed();
             envWrittenThisRun = true;
+            pressPending = true;
             Event("diag", "run", "ok", QStringLiteral("what=start reason=%1 automatic=%2").arg(reason).arg(automatic ? 1 : 0));
             writeEnv(reason);
             writeServers();
@@ -899,7 +908,8 @@ namespace Shadowlos::Journal {
             auto &s = st();
             const bool due = s.lastVpnDay != today() || s.lastVpnNet != CurrentNetworkKey();
             if (!due || !s.window) return;
-            const QString trigger = s.lastVpnDay != today() ? QStringLiteral("daily") : QStringLiteral("network");
+            const QString trigger = pressPending ? QStringLiteral("press") : (s.lastVpnDay != today() ? QStringLiteral("day") : QStringLiteral("network"));
+            pressPending = false;
             QTimer::singleShot(kAfterConnectMs, s.window, [trigger] { runVpn(trigger); });
         }, Qt::QueuedConnection);
     }

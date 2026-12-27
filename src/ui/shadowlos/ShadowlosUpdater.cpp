@@ -432,7 +432,7 @@ namespace Shadowlos::Updater {
             if (result == QStringLiteral("none")) st.minCode = 0;
             else if (res.contains(QStringLiteral("min_code")) || result == QStringLiteral("ready")) st.minCode = res.value(QStringLiteral("min_code")).toInt();
             // Dev journal: every check's outcome, the step it reached and the error, no addresses.
-            Journal::Event("diag", "update", result == QStringLiteral("none") || result == QStringLiteral("ready") ? "ok" : "fail",
+            if (Journal::ConnectCount() > 0) Journal::Event("diag", "update", result == QStringLiteral("none") || result == QStringLiteral("ready") ? "ok" : "fail",
                            QStringLiteral("state=%1 exit=%2 manual=%3 min_code=%4").arg(result.isEmpty() ? QStringLiteral("unknown") : result)
                                .arg(code).arg(manual ? 1 : 0).arg(st.minCode),
                            result == QStringLiteral("none") || result == QStringLiteral("ready")

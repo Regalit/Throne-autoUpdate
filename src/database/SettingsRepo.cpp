@@ -171,6 +171,8 @@ namespace Configs {
             {"shadowlos_install_id",       &shadowlos_install_id},
             {"shadowlos_full_geometry",    &shadowlos_full_geometry},
             {"shadowlos_consent_version",  &shadowlos_consent_version},
+            {"shadowlos_diag_env_version", &shadowlos_diag_env_version},
+            {"shadowlos_diag_env_day",     &shadowlos_diag_env_day},
             {"mw_size",                    &mw_size},
             {"vpn_impl",                   &vpn_implementation},
             {"vpn_tun_ipv4_cidr",          &vpn_tun_ipv4_cidr},

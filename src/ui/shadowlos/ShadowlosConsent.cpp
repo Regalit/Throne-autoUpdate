@@ -472,6 +472,8 @@ namespace Shadowlos::Journal {
         }
 
         bool askNow() {
+            // Dev: never asked, on by default (ShadowlosTelemetry.cpp Install, Ivan 27.12).
+            if (SHADOWLOS_DEV) return false;
             const auto *set = settings();
             return shouldAsk(set->shadowlos_consent, set->shadowlos_consent_version, QStringLiteral(NKR_VERSION), st().fullView,
                              st().askedThisRun);

@@ -408,6 +408,9 @@ namespace Shadowlos::Journal {
         e.kind = kind;
         e.country = country;
         e.cls.clear();
+#if SHADOWLOS_DEV
+        DiagConnectProfile(ent);
+#endif
     }
 
     void ConnectResult(bool rpcOK, const QString &error) {
@@ -435,6 +438,7 @@ namespace Shadowlos::Journal {
         setPhase("connecting");
 #if SHADOWLOS_DEV
         JournalConnectStart(server, automatic);
+        DiagConnectStart(automatic);
 #else
         Q_UNUSED(server)
         Q_UNUSED(automatic)
@@ -460,6 +464,12 @@ namespace Shadowlos::Journal {
         }
 #if SHADOWLOS_DEV
         JournalConnectEnd(ok);
+        QString diagCls;
+        if (!ok) {
+            QMutexLocker lock(&errs().mutex);
+            diagCls = errs().cls.isEmpty() ? QStringLiteral("other") : errs().cls;
+        }
+        DiagConnectEnd(ok, diagCls);
 #endif
     }
 
@@ -476,6 +486,7 @@ namespace Shadowlos::Journal {
         }
 #if SHADOWLOS_DEV
         JournalDisconnect(crash, manual);
+        DiagDisconnect(crash, manual);
 #else
         Q_UNUSED(crash)
         Q_UNUSED(manual)
@@ -500,6 +511,19 @@ namespace Shadowlos::Journal {
     }
 
     void Install(QWidget *window, QMenu *tools, QAbstractButton *tun, QAbstractButton *systemProxy) {
+#if SHADOWLOS_DEV
+        // Dev builds go to people whose problem we are looking into (Ivan 27.12): «Улучшение
+        // обхода» starts on without the window. Only for someone never asked: a «Нет» given
+        // before, or the switch turned off, stays off. The switch can still be turned off.
+        if (settings()->shadowlos_consent == 0) {
+            settings()->shadowlos_consent = 1;
+            settings()->shadowlos_send_journal = 1;
+            settings()->shadowlos_consent_version = QStringLiteral(NKR_VERSION);
+            settings()->Save();
+            JournalConsentChanged(true);
+            LOG_INFO(QStringLiteral("[consent] dev build: on by default"));
+        }
+#endif
         auto *action = new QAction(QStringLiteral("Улучшение обхода: отправлять анонимную сводку о блокировках"), window);
         action->setCheckable(true);
         action->setChecked(ConsentOn());

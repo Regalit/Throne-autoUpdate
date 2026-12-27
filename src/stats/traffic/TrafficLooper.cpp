@@ -12,6 +12,7 @@
 #include "include/database/GroupsRepo.h"
 #include "include/database/DatabaseManager.h"
 #include "include/stats/traffic/TrafficStatsManager.hpp"
+#include "include/ui/shadowlos/ShadowlosJournal.hpp"
 
 
 namespace Stats {
@@ -33,6 +34,7 @@ namespace Stats {
 
         proxy->uplink_rate = 0;
         proxy->downlink_rate = 0;
+        long long diagUp = 0, diagDown = 0; // Shadowlos: the dev journal's per-minute traffic line
 
         for (auto& group : groups) {
             const auto& tagKey = group.watchTagKey;
@@ -51,11 +53,15 @@ namespace Stats {
                 }
                 group.dirty = true;
             }
+            diagUp += up;
+            diagDown += down;
             group.uplink_rate = static_cast<double>(up) * 1000.0 / static_cast<double>(interval);
             group.downlink_rate = static_cast<double>(down) * 1000.0 / static_cast<double>(interval);
             proxy->uplink_rate += group.uplink_rate;
             proxy->downlink_rate += group.downlink_rate;
         }
+
+        Shadowlos::Journal::DiagTrafficSecond(diagUp, diagDown);
 
         direct->uplink_rate = 0;
         direct->downlink_rate = 0;

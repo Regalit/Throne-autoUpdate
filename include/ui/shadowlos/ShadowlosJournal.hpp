@@ -232,6 +232,30 @@ namespace Shadowlos::Journal {
     // An app/net line (outcome ok) carrying the nested geo object. Thread-safe.
     void NetEvent(const QString &d, const QJsonObject &geo);
 
+    // The next upload goes in a few seconds instead of at the 3-minute tick. UI thread.
+    void UploadSoon();
+
+    // ── dev only: the diagnostic run (ShadowlosDiag.cpp) ──
+
+    // Six characters from the install id: shown in Tools and in the support log header, and
+    // in every diag/env line, so support finds a tester's journal by it.
+    QString JournalCode();
+
+    // The run's timers and the Tools item with the code. Called from InstallJournal.
+    void DiagInstall(QWidget *window, QMenu *tools);
+
+    // From the connect hooks (worker threads; they hop to the UI thread themselves).
+    void DiagConnectStart(bool automatic);
+    void DiagConnectProfile(const std::shared_ptr<Configs::Profile> &ent);
+    void DiagConnectEnd(bool ok, const QString &cls);
+    void DiagDisconnect(bool crash, bool manual);
+
+    // The proxy traffic of the last second, from the stats thread. Thread-safe.
+    void DiagTrafficSecond(qint64 up, qint64 down);
+
+    // A core line went by: failure, and whether it is about DNS. Thread-safe.
+    void DiagCoreLine(bool fail, bool dns);
+
     // ── the «Улучшение обхода блокировок» page (ShadowlosImprove.cpp) ──
 
     // «Отправить логи»: a reason "manual" upload of the latest journal lines, now. Manual
@@ -259,6 +283,7 @@ namespace Shadowlos::Journal {
                       const QString & = {}, const QString & = {}, qint64 = -1) {}
     inline void CoreLog(const QString &) {}
     inline void NetEvent(const QString &, const QJsonObject &) {}
+    inline void DiagTrafficSecond(qint64, qint64) {}
     inline void InstallImprovePage(QWidget *, QMenu *) {}
 
 #endif

@@ -66,7 +66,7 @@ namespace Shadowlos::Journal {
         constexpr int kCrashReportChars = 90000;
         constexpr int kCrashReportsKept = 3;
         constexpr qint64 kHoldSecs = 30 * 60;
-        constexpr qint64 kBackoffMins[] = {6, 12, 24, 30};
+        constexpr qint64 kBackoffMins[] = {1, 5, 15, 30}; // a tester's first journal must arrive soon (Ivan 27.12)
         constexpr auto kUploadPath = "/api/mobile/client-logs";
         constexpr auto kCrashSeparator = "--- journal of the previous run (last 150 lines) ---";
         constexpr int kManualReportChars = 60000;
@@ -725,6 +725,8 @@ namespace Shadowlos::Journal {
         QObject::connect(u.timer, &QTimer::timeout, window, [] { tick(); });
         u.timer->start();
         QTimer::singleShot(kFirstUploadMs, u.timer, [] { tick(); });
+
+        DiagInstall(window, tools);
     }
 
     // Free text (journal-format.md: manual is not the journal format): one header line, then
@@ -814,6 +816,11 @@ namespace Shadowlos::Journal {
         writeLocked(layer, step, outcome, d, err, ms);
     }
 
+    void UploadSoon() {
+        if (!up().timer) return;
+        QTimer::singleShot(3000, up().timer, [] { tick(); });
+    }
+
     void NetEvent(const QString &d, const QJsonObject &geo) {
         QMutexLocker lock(&st().mutex);
         writeLocked("app", "net", "ok", d, {}, -1, &geo);
@@ -878,6 +885,7 @@ namespace Shadowlos::Journal {
             const QString line = raw.trimmed();
             if (line.isEmpty()) continue;
             const bool fail = failRe.match(line).hasMatch();
+            DiagCoreLine(fail, fail && line.contains(QStringLiteral("dns"), Qt::CaseInsensitive));
             if (!fail && !window && !warnRe.match(line).hasMatch()) continue;
             if (!s.coreMinute.isValid() || s.coreMinute.elapsed() >= 60 * 1000) {
                 flushRepeatsLocked(false);

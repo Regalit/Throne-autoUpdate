@@ -87,6 +87,8 @@ namespace Configs {
         int shadowlos_view = -1; // main window view: 0 minimal, 1 normal, 2 advanced; -1 = take it from shadowlos_simple_view
         QString shadowlos_full_geometry; // saveGeometry() of the full view, kept while the minimal view is shown (base64)
         int shadowlos_send_journal = 0; // «Улучшение обхода» switch: the anonymous daily summary (both builds) and, in dev, the error journal; counts only once shadowlos_consent is 1
+        QString shadowlos_diag_env_version; // dev: the version the last diag/env line was written for
+        QString shadowlos_diag_env_day;     // dev: the UTC day of the last diag/env line
         int shadowlos_consent = 0; // the consent window's answer: 0 never answered, 1 «Да» (or the switch turned on since), 2 «Нет»
         int shadowlos_kill_switch = 0; // «Не пускать без VPN»: 1 keeps upstream's guard (WFP filters) armed while the app runs
         QString shadowlos_consent_version; // the app version the consent window was last answered for

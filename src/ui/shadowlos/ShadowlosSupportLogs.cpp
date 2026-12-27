@@ -169,6 +169,9 @@ namespace Shadowlos::SupportLogs {
         const QString dir = Logging::LogDir();
         QString header;
         header += QStringLiteral("Shadowlos для Windows %1\n").arg(QStringLiteral(NKR_VERSION));
+#if SHADOWLOS_DEV
+        header += QStringLiteral("Код журнала: %1\n").arg(Journal::JournalCode());
+#endif
         header += QStringLiteral("Система: %1 (%2)\n").arg(QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture());
         header += QStringLiteral("Время: %1\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate));
         header += QStringLiteral("Прошлый запуск завершился аварийно: %1\n")

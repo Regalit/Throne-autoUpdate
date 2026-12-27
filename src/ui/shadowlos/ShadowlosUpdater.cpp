@@ -431,6 +431,12 @@ namespace Shadowlos::Updater {
             // A check that reached the channel says what it requires; one that did not keeps the last word.
             if (result == QStringLiteral("none")) st.minCode = 0;
             else if (res.contains(QStringLiteral("min_code")) || result == QStringLiteral("ready")) st.minCode = res.value(QStringLiteral("min_code")).toInt();
+            // Dev journal: every check's outcome, the step it reached and the error, no addresses.
+            Journal::Event("diag", "update", result == QStringLiteral("none") || result == QStringLiteral("ready") ? "ok" : "fail",
+                           QStringLiteral("state=%1 exit=%2 manual=%3 min_code=%4").arg(result.isEmpty() ? QStringLiteral("unknown") : result)
+                               .arg(code).arg(manual ? 1 : 0).arg(st.minCode),
+                           result == QStringLiteral("none") || result == QStringLiteral("ready")
+                               ? QString() : (res.value(QStringLiteral("error")).toString() + u' ' + stderrText).trimmed().left(300));
             if (const auto d = res.value(QStringLiteral("download")).toObject(); !d.isEmpty()) {
                 // No addresses: sizes, the route's name and counts only.
                 Journal::Event("app", "update-download", result == QStringLiteral("ready") ? "ok" : "fail",

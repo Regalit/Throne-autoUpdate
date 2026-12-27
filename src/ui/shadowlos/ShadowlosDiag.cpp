@@ -14,6 +14,8 @@
 //                 Both with cpu_pct (system, ours), loss_pct (10 pings), wifi_signal
 //   diag/event    sleep, resume, net_change, core_exit
 //   diag/sites    with path=vpn: a few services through the tunnel, status and time only
+//   diag/compare  with path=vpn: the same server's variants in the subscription (sing-box and
+//                 Xray, the V2Ray core) through the core's speed test, 3 MB / 5 s each
 //   diag/servers  the latest latency of every server of the subscription
 //   diag/traffic  once a minute while connected
 //   diag/fail     every connect that did not come up: server, protocol, transport, class
@@ -25,7 +27,10 @@
 
 #if SHADOWLOS_DEV
 
+#include "include/api/RPC.h"
 #include "include/configs/common/Outbound.h"
+#include "include/configs/generate.h"
+#include "include/global/Utils.hpp"
 #include "include/database/DatabaseManager.h"
 #include "include/database/GroupsRepo.h"
 #include "include/database/ProfilesRepo.h"
@@ -91,6 +96,14 @@ namespace Shadowlos::Journal {
         constexpr int kAfterConnectMs = 30 * 1000;
         constexpr int kTrafficEveryMs = 60 * 1000;
         constexpr int kServersMax = 60;
+        // Upload and the core's compare download go to Cloudflare's speed test through the tunnel:
+        // our server has no receiver, and an exact size keeps each pass small.
+        constexpr auto kUploadUrl = "https://speed.cloudflare.com/__up";
+        constexpr qint64 kUploadBytes = 2 * 1000 * 1000;
+        constexpr qint64 kUploadBytesCdn = 500 * 1000;
+        constexpr auto kCompareUrl = "https://speed.cloudflare.com/__down?bytes=3000000";
+        constexpr int kCompareMs = 5000;
+        constexpr int kCompareMax = 3;
 
         struct Site {
             const char *key;
@@ -211,6 +224,21 @@ namespace Shadowlos::Journal {
             return found.join(u',');
         }
 
+        // The system proxy as the app found it at start: 0 off, 1 ours (left from a run that
+        // did not clean up), 2 someone else's. Read once in DiagInstall; nothing is sent then.
+        int sysProxyAtStart = -1;
+
+        int systemProxyState() {
+#ifdef Q_OS_WIN
+            QSettings inet(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"),
+                           QSettings::NativeFormat);
+            if (inet.value(QStringLiteral("ProxyEnable")).toInt() == 0) return 0;
+            return inet.value(QStringLiteral("ProxyServer")).toString().contains(QStringLiteral(":%1").arg(settings()->inbound_socks_port)) ? 1 : 2;
+#else
+            return 0;
+#endif
+        }
+
         bool otherSystemProxy() {
 #ifdef Q_OS_WIN
             QSettings inet(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"),
@@ -314,7 +342,7 @@ namespace Shadowlos::Journal {
                          q(s->direct_dns.contains(QStringLiteral("://")) ? QUrl(s->direct_dns).scheme() : s->direct_dns.left(20)))
                     .arg(s->shadowlos_kill_switch ? 1 : 0)
                     .arg(q(route), QString::number(isAdmin() ? 1 : 0)) +
-                QStringLiteral(" other_vpn=%1 sys_proxy_other=%2 ").arg(q(otherVpnAdapters())).arg(otherSystemProxy() ? 1 : 0) +
+                QStringLiteral(" other_vpn=%1 sys_proxy_other=%2 sys_proxy_start=%3 ").arg(q(otherVpnAdapters())).arg(otherSystemProxy() ? 1 : 0).arg(sysProxyAtStart) +
                 installFields(TunnelActive()) + u' ' +
                 subscriptionFields();
             Event("diag", "env", "ok", d);
@@ -574,10 +602,105 @@ namespace Shadowlos::Journal {
                 if (++n > kServersMax) break;
                 auto p = Configs::dataManager->profilesRepo->GetProfile(id);
                 if (!p || !p->outbound) continue;
-                const QString lat = p->latency > 0 ? QStringLiteral("latency_ms=%1").arg(p->latency)
-                                                   : (p->latency < 0 ? QStringLiteral("err=fail") : QStringLiteral("err=untested"));
+                // The latency test is a real HTTP request through the server, so a latency means
+                // data went through, not only a handshake.
+                const QString lat = p->latency > 0 ? QStringLiteral("latency_ms=%1 data_ok=1").arg(p->latency)
+                                                   : (p->latency < 0 ? QStringLiteral("err=fail data_ok=0") : QStringLiteral("err=untested data_ok=-1"));
                 Event("diag", "servers", "ok", serverFields(p) + u' ' + lat);
             }
+        }
+
+        // POSTs bytes through proxy; done(up_mbps or -1, error) on the UI thread.
+        void upload(const QNetworkProxy &proxy, qint64 bytes, std::function<void(double, const QString &)> done) {
+            auto *nam = st().nam.data();
+            if (!nam) return done(-1, QStringLiteral("no nam"));
+            nam->setProxy(proxy);
+            QNetworkRequest req{QUrl(QString::fromLatin1(kUploadUrl))};
+            req.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/octet-stream"));
+            req.setTransferTimeout(kSpeedMs + 5000);
+            auto clock = std::make_shared<QElapsedTimer>();
+            clock->start();
+            auto *reply = nam->post(req, QByteArray(int(bytes), '0'));
+            QObject::connect(reply, &QNetworkReply::finished, reply, [reply, clock, bytes, done] {
+                const qint64 ms = qMax<qint64>(1, clock->elapsed());
+                const bool ok = reply->error() == QNetworkReply::NoError;
+                reply->deleteLater();
+                done(ok ? double(bytes) * 8.0 / 1e6 / (double(ms) / 1000.0) : -1, ok ? QString() : reply->errorString().left(120));
+            });
+        }
+
+        // The server's variants in the subscription: the same address under other cores or
+        // transports (current first, CDN ones left out: paid traffic).
+        QList<std::shared_ptr<Configs::Profile>> variantsOf(const std::shared_ptr<Configs::Profile> &p) {
+            QList<std::shared_ptr<Configs::Profile>> out;
+            if (!p || !p->outbound || isCdn(p)) return out;
+            out << p;
+            const auto g = managedGroup();
+            if (!g) return out;
+            for (const int id : g->Profiles()) {
+                if (out.size() >= kCompareMax) break;
+                if (id == p->id) continue;
+                auto v = Configs::dataManager->profilesRepo->GetProfile(id);
+                if (v && v->outbound && !isCdn(v) && v->outbound->server == p->outbound->server) out << v;
+            }
+            return out;
+        }
+
+        // One core speed test per variant, on a worker; one diag/compare line each, then done().
+        void runCompare(const std::shared_ptr<Configs::Profile> &p, std::function<void()> done) {
+            const auto variants = variantsOf(p);
+            if (variants.isEmpty() || !API::defaultClient) return done();
+            QPointer<QWidget> guard(st().window);
+            auto *thread = QThread::create([variants, done, guard] {
+                QStringList lines;
+                for (const auto &v : variants) {
+                    const CpuClock cpu0 = cpuNow();
+                    auto build = Configs::BuildTestConfig({v});
+                    libcore::SpeedTestRequest req;
+                    if (!build->error.isEmpty()) {
+                        lines << serverFields(v) + QStringLiteral(" variant=%1 err=build").arg(q(v->type));
+                        continue;
+                    }
+                    if (!build->fullConfigs.isEmpty()) {
+                        req.config = build->fullConfigs.first().toStdString();
+                        req.use_default_outbound = true;
+                    } else {
+                        req.config = QJsonObject2QString(build->coreConfig, false).toStdString();
+                        for (const auto &tag : build->outboundTags) req.outbound_tags.push_back(tag.toStdString());
+                        req.xray_config = build->isXrayNeeded ? QJsonObject2QString(build->xrayConfig, true).toStdString() : std::string();
+                        req.need_xray = build->isXrayNeeded;
+                        for (const auto &xc : build->xrayFullConfigs) req.xray_full_configs.push_back(xc.toStdString());
+                        req.xray_outbound_dns_strategy = build->xrayDnsStrategy.toStdString();
+                    }
+                    req.simple_download = true;
+                    req.simple_download_addr = std::string(kCompareUrl);
+                    req.timeout_ms = kCompareMs;
+                    bool ok = false;
+                    QString coreErr;
+                    const auto res = API::defaultClient->SpeedTest(&ok, req, &coreErr);
+                    const QString cpu = cpuFields(cpu0, cpuNow());
+                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 ").arg(q(v->type));
+                    if (!ok || res.results.empty()) {
+                        lines << fields + QStringLiteral("err=%1 ").arg(q(coreErr.left(80))) + cpu;
+                        continue;
+                    }
+                    const auto &r = res.results.front();
+                    const QString err = QString::fromStdString(r.error.value());
+                    lines << fields +
+                                 QStringLiteral("dl=%1 latency_ms=%2 bytes=%3 err=%4 ")
+                                     .arg(q(QString::fromStdString(r.dl_speed.value())))
+                                     .arg(r.latency.value())
+                                     .arg(r.dl_bytes.value())
+                                     .arg(q(err.left(80))) +
+                                 cpu;
+                }
+                QMetaObject::invokeMethod(qApp, [lines, done, guard] {
+                    for (const auto &l : lines) Event("diag", "compare", "ok", l);
+                    if (guard) done();
+                }, Qt::QueuedConnection);
+            });
+            QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+            thread->start();
         }
 
         void runVpn(const QString &trigger) {
@@ -597,18 +720,23 @@ namespace Shadowlos::Journal {
                 // its own server address around the tunnel, so the pings reach it there too.
                 const QString host = p && p->outbound ? p->outbound->server : QString();
                 lineQuality(host, [trigger, p, runClock, m, cpu](const QString &quality) {
+                  upload(tunnelProxy(), isCdn(p) ? kUploadBytesCdn : kUploadBytes, [trigger, p, runClock, m, cpu, quality](double upMbps, const QString &upErr) {
                     QString extra;
                     if (p) extra = u' ' + serverFields(p) + QStringLiteral(" rtt_ms=%1").arg(p->latency);
                     Event("diag", "speed", m.bytes > 0 ? "ok" : "fail",
-                          QStringLiteral("path=vpn trigger=%1 mode=%2 ").arg(trigger, modeWord()) + measureFields(m) + u' ' + cpu + u' ' +
-                              quality + extra,
-                          m.err, m.totalMs);
-                    runSites([trigger, runClock] {
+                          QStringLiteral("path=vpn trigger=%1 mode=%2 ").arg(trigger, modeWord()) + measureFields(m) +
+                              QStringLiteral(" up_mbps=%1 ").arg(upMbps, 0, 'f', 2) + cpu + u' ' + quality + extra,
+                          m.err.isEmpty() ? (upErr.isEmpty() ? QString() : QStringLiteral("upload: ") + upErr) : m.err, m.totalMs);
+                    runSites([trigger, p, runClock] {
                         writeServers();
-                        st().vpnBusy = false;
-                        Event("diag", "run", "ok", QStringLiteral("what=vpn,sites,servers trigger=%1").arg(trigger), {}, runClock.elapsed());
-                        UploadSoon();
+                        runCompare(p, [trigger, runClock] {
+                            st().vpnBusy = false;
+                            Event("diag", "run", "ok", QStringLiteral("what=vpn,sites,servers,compare trigger=%1").arg(trigger), {},
+                                  runClock.elapsed());
+                            UploadSoon();
+                        });
                     });
+                  });
                 });
             });
         }
@@ -706,6 +834,7 @@ namespace Shadowlos::Journal {
         auto &s = st();
         s.window = window;
         s.nam = new QNetworkAccessManager(window);
+        sysProxyAtStart = systemProxyState();
 
         // The code a tester sends to support, so we find their journal; a click copies it.
         auto *code = new QAction(QStringLiteral("Код журнала: %1 (скопировать)").arg(JournalCode()), window);

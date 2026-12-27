@@ -681,8 +681,8 @@ namespace Shadowlos::Journal {
             const auto variants = variantsOf(p);
             if (variants.isEmpty() || !API::defaultClient) return done();
             QPointer<QWidget> guard(st().window);
-            const bool small = lineMbps < kCompareSmallBelowMbps;
-            auto *thread = QThread::create([variants, done, guard, small] {
+            const bool smallFile = lineMbps < kCompareSmallBelowMbps;
+            auto *thread = QThread::create([variants, done, guard, smallFile] {
                 QStringList lines;
                 for (const auto &v : variants) {
                     const CpuClock cpu0 = cpuNow();
@@ -704,13 +704,13 @@ namespace Shadowlos::Journal {
                         req.xray_outbound_dns_strategy = build->xrayDnsStrategy.toStdString();
                     }
                     req.simple_download = true;
-                    req.simple_download_addr = std::string(small ? kCompareUrlSmall : kCompareUrl);
+                    req.simple_download_addr = std::string(smallFile ? kCompareUrlSmall : kCompareUrl);
                     req.timeout_ms = kCompareMs;
                     bool ok = false;
                     QString coreErr;
                     const auto res = API::defaultClient->SpeedTest(&ok, req, &coreErr);
                     const QString cpu = cpuFields(cpu0, cpuNow());
-                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 file_mb=%2 ").arg(q(v->type)).arg(small ? 1 : 10);
+                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 file_mb=%2 ").arg(q(v->type)).arg(smallFile ? 1 : 10);
                     if (!ok || res.results.empty()) {
                         lines << fields + QStringLiteral("err=%1 ").arg(q(coreErr.left(80))) + cpu;
                         continue;

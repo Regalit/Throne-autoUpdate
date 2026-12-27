@@ -161,6 +161,8 @@ func simpleDownloadTest(ctx context.Context, dialer func(ctx context.Context, ne
 	if err != nil {
 		return err
 	}
+	// Some file hosts answer Go's default agent with a short error page.
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
 
 	done := make(chan struct{})
 	// Written by the download goroutine while the sampling loop reads them.
@@ -179,6 +181,11 @@ func simpleDownloadTest(ctx context.Context, dialer func(ctx context.Context, ne
 			return
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			// An error page is not a measure: its few bytes read as an absurd speed.
+			downloadErr = fmt.Errorf("http %d", resp.StatusCode)
+			return
+		}
 		latencyMs.Store(int32(time.Since(reqStart).Milliseconds()))
 		startNs.Store(time.Now().UnixNano())
 		_, _ = io.Copy(&counted, resp.Body)

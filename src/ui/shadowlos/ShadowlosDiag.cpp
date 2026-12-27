@@ -101,14 +101,10 @@ namespace Shadowlos::Journal {
         constexpr auto kUploadUrl = "https://speed.cloudflare.com/__up";
         constexpr qint64 kUploadBytes = 8 * 1000 * 1000; // a ceiling: the send stops at kSpeedMs
         constexpr qint64 kUploadBytesCdn = 1000 * 1000;
-        // The core's own default test file host (upstream simple_dl_url); Cloudflare's __down
-        // answered the core with a 4.7 KB page.
-        // The core reports nothing for a file it could not finish in time (1.0.47-dev: 7 of 9
-        // empty on slow lines), so the file follows the line: 1 MB under 20 Mbit/s, else 10 MB.
-        constexpr auto kCompareUrlSmall = "http://cachefly.cachefly.net/1mb.test";
-        constexpr auto kCompareUrl = "http://cachefly.cachefly.net/10mb.test";
-        constexpr double kCompareSmallBelowMbps = 20.0;
-        constexpr int kCompareMs = 12000;
+        // The core's compare download reads our own APK (kSpeedUrl) through each variant for
+        // kCompareMs, whatever the line: 1.0.48-dev showed cachefly's 10mb.test is a 24-byte page
+        // and its 1mb.test answered the core with 11 bytes.
+        constexpr int kCompareMs = 6000;
         constexpr int kCompareMax = 3;
 
         struct Site {
@@ -636,6 +632,8 @@ namespace Shadowlos::Journal {
             req.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/octet-stream"));
             req.setHeader(QNetworkRequest::UserAgentHeader, QByteArrayLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"));
             req.setTransferTimeout(kSpeedMs + 3000);
+            // Qt's HTTP/2 sent no uploadProgress in 1.0.48-dev (up_bytes=0 on every PC).
+            req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
             auto clock = std::make_shared<QElapsedTimer>();
             clock->start();
             auto *reply = nam->post(req, QByteArray(int(bytes), '0'));
@@ -644,12 +642,13 @@ namespace Shadowlos::Journal {
             auto sent = std::make_shared<qint64>(0);
             auto finished = std::make_shared<bool>(false);
             QObject::connect(reply, &QNetworkReply::uploadProgress, reply, [sent](qint64 n, qint64) { *sent = n; });
-            const auto finish = [reply, clock, sent, finished, done](bool cut) {
+            const auto finish = [reply, clock, sent, finished, done, bytes](bool cut) {
                 if (*finished) return;
                 *finished = true;
                 const qint64 ms = qMax<qint64>(1, clock->elapsed());
                 const bool whole = !cut && reply->error() == QNetworkReply::NoError;
-                const QString err = whole || cut || *sent > 0 ? QString() : reply->errorString().left(120);
+                if (whole) *sent = bytes;
+                const QString err = *sent > 0 ? QString() : cut ? QStringLiteral("nothing sent in %1 ms").arg(kSpeedMs) : reply->errorString().left(120);
                 reply->disconnect();
                 reply->abort();
                 reply->deleteLater();
@@ -681,8 +680,8 @@ namespace Shadowlos::Journal {
             const auto variants = variantsOf(p);
             if (variants.isEmpty() || !API::defaultClient) return done();
             QPointer<QWidget> guard(st().window);
-            const bool smallFile = lineMbps < kCompareSmallBelowMbps;
-            auto *thread = QThread::create([variants, done, guard, smallFile] {
+            Q_UNUSED(lineMbps)
+            auto *thread = QThread::create([variants, done, guard] {
                 QStringList lines;
                 for (const auto &v : variants) {
                     const CpuClock cpu0 = cpuNow();
@@ -704,13 +703,13 @@ namespace Shadowlos::Journal {
                         req.xray_outbound_dns_strategy = build->xrayDnsStrategy.toStdString();
                     }
                     req.simple_download = true;
-                    req.simple_download_addr = std::string(smallFile ? kCompareUrlSmall : kCompareUrl);
+                    req.simple_download_addr = std::string(kSpeedUrl);
                     req.timeout_ms = kCompareMs;
                     bool ok = false;
                     QString coreErr;
                     const auto res = API::defaultClient->SpeedTest(&ok, req, &coreErr);
                     const QString cpu = cpuFields(cpu0, cpuNow());
-                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 file_mb=%2 ").arg(q(v->type)).arg(smallFile ? 1 : 10);
+                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 secs=%2 ").arg(q(v->type)).arg(kCompareMs / 1000);
                     if (!ok || res.results.empty()) {
                         lines << fields + QStringLiteral("err=%1 ").arg(q(coreErr.left(80))) + cpu;
                         continue;

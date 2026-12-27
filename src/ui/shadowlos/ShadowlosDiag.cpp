@@ -99,12 +99,16 @@ namespace Shadowlos::Journal {
         // Upload and the core's compare download go to Cloudflare's speed test through the tunnel:
         // our server has no receiver, and an exact size keeps each pass small.
         constexpr auto kUploadUrl = "https://speed.cloudflare.com/__up";
-        constexpr qint64 kUploadBytes = 2 * 1000 * 1000;
-        constexpr qint64 kUploadBytesCdn = 500 * 1000;
+        constexpr qint64 kUploadBytes = 8 * 1000 * 1000; // a ceiling: the send stops at kSpeedMs
+        constexpr qint64 kUploadBytesCdn = 1000 * 1000;
         // The core's own default test file host (upstream simple_dl_url); Cloudflare's __down
         // answered the core with a 4.7 KB page.
+        // The core reports nothing for a file it could not finish in time (1.0.47-dev: 7 of 9
+        // empty on slow lines), so the file follows the line: 1 MB under 20 Mbit/s, else 10 MB.
+        constexpr auto kCompareUrlSmall = "http://cachefly.cachefly.net/1mb.test";
         constexpr auto kCompareUrl = "http://cachefly.cachefly.net/10mb.test";
-        constexpr int kCompareMs = 4000;
+        constexpr double kCompareSmallBelowMbps = 20.0;
+        constexpr int kCompareMs = 12000;
         constexpr int kCompareMax = 3;
 
         struct Site {
@@ -610,30 +614,49 @@ namespace Shadowlos::Journal {
                 if (!p || !p->outbound) continue;
                 // The latency test is a real HTTP request through the server, so a latency means
                 // data went through, not only a handshake.
-                const QString lat = p->latency > 0 ? QStringLiteral("latency_ms=%1 data_ok=1").arg(p->latency)
-                                                   : (p->latency < 0 ? QStringLiteral("err=fail data_ok=0") : QStringLiteral("err=untested data_ok=-1"));
+                // The latency test's verdicts: -1 no answer, -2 connects but the test could not
+                // run through it (a VPN-type server), -3 answered but the volume check failed.
+                QString lat;
+                if (p->latency > 0) lat = QStringLiteral("latency_ms=%1 data_ok=1").arg(p->latency);
+                else if (p->latency == Configs::kLatencyConnectOnly) lat = QStringLiteral("err=connect_only data_ok=-1");
+                else if (p->latency == Configs::kLatencyBlocked) lat = QStringLiteral("err=volume data_ok=0");
+                else if (p->latency < 0) lat = QStringLiteral("err=fail data_ok=0");
+                else lat = QStringLiteral("err=untested data_ok=-1");
+                lat += QStringLiteral(" age_s=%1").arg(p->latency_at > 0 ? QDateTime::currentSecsSinceEpoch() - p->latency_at : -1);
                 Event("diag", "servers", "ok", serverFields(p) + u' ' + lat);
             }
         }
 
         // POSTs bytes through proxy; done(up_mbps or -1, error) on the UI thread.
-        void upload(const QNetworkProxy &proxy, qint64 bytes, std::function<void(double, const QString &)> done) {
+        void upload(const QNetworkProxy &proxy, qint64 bytes, std::function<void(double, qint64, const QString &)> done) {
             auto *nam = st().nam.data();
-            if (!nam) return done(-1, QStringLiteral("no nam"));
+            if (!nam) return done(-1, 0, QStringLiteral("no nam"));
             nam->setProxy(proxy);
             QNetworkRequest req{QUrl(QString::fromLatin1(kUploadUrl))};
             req.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/octet-stream"));
             req.setHeader(QNetworkRequest::UserAgentHeader, QByteArrayLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"));
-            req.setTransferTimeout(kSpeedMs + 5000);
+            req.setTransferTimeout(kSpeedMs + 3000);
             auto clock = std::make_shared<QElapsedTimer>();
             clock->start();
             auto *reply = nam->post(req, QByteArray(int(bytes), '0'));
-            QObject::connect(reply, &QNetworkReply::finished, reply, [reply, clock, bytes, done] {
+            // Bounded by time, not size (1.0.47-dev: 2 MB did not fit a 2-7 Mbit/s line): after
+            // kSpeedMs whatever went out is the measure. done gets up_mbps and the bytes sent.
+            auto sent = std::make_shared<qint64>(0);
+            auto finished = std::make_shared<bool>(false);
+            QObject::connect(reply, &QNetworkReply::uploadProgress, reply, [sent](qint64 n, qint64) { *sent = n; });
+            const auto finish = [reply, clock, sent, finished, done](bool cut) {
+                if (*finished) return;
+                *finished = true;
                 const qint64 ms = qMax<qint64>(1, clock->elapsed());
-                const bool ok = reply->error() == QNetworkReply::NoError;
+                const bool whole = !cut && reply->error() == QNetworkReply::NoError;
+                const QString err = whole || cut || *sent > 0 ? QString() : reply->errorString().left(120);
+                reply->disconnect();
+                reply->abort();
                 reply->deleteLater();
-                done(ok ? double(bytes) * 8.0 / 1e6 / (double(ms) / 1000.0) : -1, ok ? QString() : reply->errorString().left(120));
-            });
+                done(*sent > 0 ? double(*sent) * 8.0 / 1e6 / (double(ms) / 1000.0) : -1, *sent, err);
+            };
+            QObject::connect(reply, &QNetworkReply::finished, reply, [finish] { finish(false); });
+            QTimer::singleShot(kSpeedMs, reply, [finish] { finish(true); });
         }
 
         // The server's variants in the subscription: the same address under other cores or
@@ -654,11 +677,12 @@ namespace Shadowlos::Journal {
         }
 
         // One core speed test per variant, on a worker; one diag/compare line each, then done().
-        void runCompare(const std::shared_ptr<Configs::Profile> &p, std::function<void()> done) {
+        void runCompare(const std::shared_ptr<Configs::Profile> &p, double lineMbps, std::function<void()> done) {
             const auto variants = variantsOf(p);
             if (variants.isEmpty() || !API::defaultClient) return done();
             QPointer<QWidget> guard(st().window);
-            auto *thread = QThread::create([variants, done, guard] {
+            const bool small = lineMbps < kCompareSmallBelowMbps;
+            auto *thread = QThread::create([variants, done, guard, small] {
                 QStringList lines;
                 for (const auto &v : variants) {
                     const CpuClock cpu0 = cpuNow();
@@ -680,13 +704,13 @@ namespace Shadowlos::Journal {
                         req.xray_outbound_dns_strategy = build->xrayDnsStrategy.toStdString();
                     }
                     req.simple_download = true;
-                    req.simple_download_addr = std::string(kCompareUrl);
+                    req.simple_download_addr = std::string(small ? kCompareUrlSmall : kCompareUrl);
                     req.timeout_ms = kCompareMs;
                     bool ok = false;
                     QString coreErr;
                     const auto res = API::defaultClient->SpeedTest(&ok, req, &coreErr);
                     const QString cpu = cpuFields(cpu0, cpuNow());
-                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 ").arg(q(v->type));
+                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 file_mb=%2 ").arg(q(v->type)).arg(small ? 1 : 10);
                     if (!ok || res.results.empty()) {
                         lines << fields + QStringLiteral("err=%1 ").arg(q(coreErr.left(80))) + cpu;
                         continue;
@@ -727,16 +751,17 @@ namespace Shadowlos::Journal {
                 // its own server address around the tunnel, so the pings reach it there too.
                 const QString host = p && p->outbound ? p->outbound->server : QString();
                 lineQuality(host, [trigger, p, runClock, m, cpu](const QString &quality) {
-                  upload(tunnelProxy(), isCdn(p) ? kUploadBytesCdn : kUploadBytes, [trigger, p, runClock, m, cpu, quality](double upMbps, const QString &upErr) {
+                  upload(tunnelProxy(), isCdn(p) ? kUploadBytesCdn : kUploadBytes, [trigger, p, runClock, m, cpu, quality](double upMbps, qint64 upBytes, const QString &upErr) {
                     QString extra;
                     if (p) extra = u' ' + serverFields(p) + QStringLiteral(" rtt_ms=%1").arg(p->latency);
                     Event("diag", "speed", m.bytes > 0 ? "ok" : "fail",
                           QStringLiteral("path=vpn trigger=%1 mode=%2 ").arg(trigger, modeWord()) + measureFields(m) +
-                              QStringLiteral(" up_mbps=%1 ").arg(upMbps, 0, 'f', 2) + cpu + u' ' + quality + extra,
+                              QStringLiteral(" up_mbps=%1 up_bytes=%2 ").arg(upMbps, 0, 'f', 2).arg(upBytes) + cpu + u' ' + quality + extra,
                           m.err.isEmpty() ? (upErr.isEmpty() ? QString() : QStringLiteral("upload: ") + upErr) : m.err, m.totalMs);
-                    runSites([trigger, p, runClock] {
+                    const double lineMbps = m.firstByteMs >= 0 ? double(m.bytes) * 8.0 / 1e6 / (double(qMax<qint64>(1, m.totalMs - m.firstByteMs)) / 1000.0) : 0;
+                    runSites([trigger, p, runClock, lineMbps] {
                         writeServers();
-                        runCompare(p, [trigger, runClock] {
+                        runCompare(p, lineMbps, [trigger, runClock] {
                             st().vpnBusy = false;
                             Event("diag", "run", "ok", QStringLiteral("what=vpn,sites,servers,compare trigger=%1").arg(trigger), {},
                                   runClock.elapsed());

@@ -902,7 +902,10 @@ namespace Shadowlos::Journal {
             // GUI lines (subscription, config build) go under app, the core's under core-go.
             const bool core = coreRe.match(line).hasMatch();
             static const QRegularExpression digits(QStringLiteral(R"(\d+)"));
-            const QString key = QString(line).replace(digits, QStringLiteral("#")).left(300);
+            // Hosts too (1.0.47-dev: one DNS failure per site filled the rate cap, ~1000 lines a
+            // minute): the same error for another name counts as a repeat.
+            static const QRegularExpression hosts(QStringLiteral(R"((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}|\[[0-9A-Fa-f:]+\])"));
+            const QString key = QString(line).replace(hosts, QStringLiteral("H")).replace(digits, QStringLiteral("#")).left(300);
             if (auto it = s.repeats.find(key); it != s.repeats.end() && it->since.elapsed() < kRepeatWindowMs) {
                 ++it->count;
                 it->lastSeen.start();

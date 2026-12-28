@@ -13,8 +13,8 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QStyle>
-#include <QHBoxLayout>
 #include <QSet>
 #include <QSslSocket>
 #include <QTimer>
@@ -406,6 +406,110 @@ namespace Shadowlos::Journal {
             QString full_;
         };
 
+        // The bottom bar's row: a dot and the verdict, then region · operator · network. Its
+        // parts are placed by hand. A box layout takes missing room from both texts alike, so
+        // a bar a little short cut the verdict to «Нет бл…» while the region line still had
+        // room to give. Here the verdict stays whole and the region line takes what is left;
+        // when that is less than the region's floor, the region and its line step out of
+        // sight (the tooltip has both) and the verdict has the row to itself.
+        class BadgeRow final : public QWidget {
+        public:
+            using QWidget::QWidget;
+
+            void setParts(QWidget *dot, BadgeLabel *verdict, QWidget *sep, BadgeLabel *where) {
+                dot_ = dot;
+                verdict_ = verdict;
+                sep_ = sep;
+                where_ = where;
+            }
+
+            // The height is fixed by whoever builds the row. The minimum is the two floors, as
+            // it was with the box layout: what the texts say never moves the window's minimum.
+            QSize sizeHint() const override { return {span(false), minimumHeight()}; }
+            QSize minimumSizeHint() const override { return {span(true), minimumHeight()}; }
+
+        protected:
+            void resizeEvent(QResizeEvent *event) override {
+                QWidget::resizeEvent(event);
+                place();
+            }
+
+            void showEvent(QShowEvent *event) override {
+                QWidget::showEvent(event);
+                place();
+            }
+
+            bool event(QEvent *event) override {
+                // A part changed its text, or was shown or hidden: without a layout the request
+                // comes to the row itself.
+                if (event->type() == QEvent::LayoutRequest) {
+                    updateGeometry();
+                    place();
+                }
+                return QWidget::event(event);
+            }
+
+        private:
+            static constexpr int kDotGap = 6;  // dot to verdict
+            static constexpr int kSepGap = 12; // each side of the line between the texts
+
+            static bool shown(const QWidget *w) { return w != nullptr && !w->isHidden(); }
+
+            // What stands before the verdict, and between the two texts.
+            int lead() const { return shown(verdict_) && shown(dot_) ? dot_->width() + kDotGap : 0; }
+            int between() const {
+                if (!shown(verdict_) || !shown(where_)) return 0;
+                return shown(sep_) ? 2 * kSepGap + sep_->width() : kSepGap;
+            }
+
+            int span(bool least) const {
+                int width = lead() + between();
+                for (const BadgeLabel *text : {verdict_, where_}) {
+                    if (shown(text)) width += (least ? text->minimumSizeHint() : text->sizeHint()).width();
+                }
+                return width;
+            }
+
+            void place() {
+                if (verdict_ == nullptr || where_ == nullptr) return;
+                const auto middle = [this](int h) { return (height() - h) / 2; };
+                const bool verdict = shown(verdict_);
+                bool where = shown(where_);
+                const int verdictFull = verdict ? verdict_->sizeHint().width() : 0;
+                int whereWidth = 0;
+                if (where) {
+                    const int left = width() - lead() - between() - verdictFull;
+                    // Alone on the row it may be cut to anything; after a verdict, not below its floor.
+                    if (verdict && left < where_->minimumSizeHint().width()) where = false;
+                    else whereWidth = qBound(0, left, where_->sizeHint().width());
+                }
+
+                int x = 0;
+                if (verdict) {
+                    if (shown(dot_)) dot_->move(0, middle(dot_->height()));
+                    x = lead();
+                    const int h = qMin(height(), verdict_->sizeHint().height());
+                    const int w = qBound(0, width() - x - (where ? between() + whereWidth : 0), verdictFull);
+                    verdict_->setGeometry(x, middle(h), w, h);
+                    x += w;
+                }
+                // Out of sight is past the row's right edge: hiding them would say there is no
+                // region at all (render() shows and hides the parts by what there is to say).
+                const int out = width() + 1;
+                if (shown(sep_)) sep_->move(where ? x + kSepGap : out, middle(sep_->height()));
+                if (shown(where_)) {
+                    const int h = qMin(height(), where_->sizeHint().height());
+                    if (where) where_->setGeometry(x + between(), middle(h), whereWidth, h);
+                    else where_->setGeometry(out, middle(h), where_->minimumSizeHint().width(), h);
+                }
+            }
+
+            QWidget *dot_ = nullptr;
+            BadgeLabel *verdict_ = nullptr;
+            QWidget *sep_ = nullptr;
+            BadgeLabel *where_ = nullptr;
+        };
+
         // ── the schedule and the badge (UI thread) ───────────────────────────
 
         constexpr int kTickMs = 2000;
@@ -716,16 +820,12 @@ namespace Shadowlos::Journal {
     QWidget *MakeBlockingBadge(QWidget *parent) {
         // For the bottom bar: a dot and the verdict, then region · operator · network. A row of
         // fixed height that is there with or without them, so the bar does not jump.
-        auto *row = new QWidget(parent);
+        auto *row = new BadgeRow(parent);
         row->setObjectName(QStringLiteral("slBlockingBadgeRow"));
-        auto *layout = new QHBoxLayout(row);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(6);
         auto *dot = new QLabel(row);
         dot->setObjectName(QStringLiteral("slBlockingDot"));
         dot->setFixedSize(6, 6);
         dot->setVisible(false);
-        layout->addWidget(dot);
         auto *label = new BadgeLabel(row);
         label->setObjectName(QStringLiteral("slBlockingBadge"));
         label->setProperty("slRole", "badge");
@@ -733,19 +833,15 @@ namespace Shadowlos::Journal {
         row->setFixedHeight(qMax(20, label->sizeHint().height()));
         label->setFullText({});
         label->setVisible(false);
-        layout->addWidget(label);
         auto *sep = new QFrame(row);
         sep->setObjectName(QStringLiteral("slSep"));
         sep->setFixedSize(1, 20);
         sep->setVisible(false);
-        layout->addSpacing(6);
-        layout->addWidget(sep);
-        layout->addSpacing(6);
         auto *where = new BadgeLabel(row);
         where->setObjectName(QStringLiteral("slGeoLine"));
         where->setProperty("slRole", "badge");
         where->setVisible(false);
-        layout->addWidget(where);
+        row->setParts(dot, label, sep, where);
         row->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         st().dot = dot;
         st().geoLabel = where;

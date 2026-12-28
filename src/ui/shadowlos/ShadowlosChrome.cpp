@@ -2407,13 +2407,28 @@ namespace Shadowlos::Chrome {
         QTimer m_timer;
     };
 
-    // The full view's saved geometry, kept on screen; a default size when there is none.
-    void restoreFullGeometry(QMainWindow *window) {
-        const QByteArray saved = QByteArray::fromBase64(Configs::dataManager->settingsRepo->shadowlos_full_geometry.toLatin1());
-        if (saved.isEmpty() || !window->restoreGeometry(saved)) {
-            window->resize(1100, 720);
+    // A full view's size when none is saved (a first start, or the full view opened for the
+    // first time from Минимальный): the size the design is drawn at, within the screen's work
+    // area. Without it the window stayed at whatever MainWindow's constructor needed for the
+    // .ui's row, a size that moved with every change of the look.
+    constexpr QSize kDefaultFullSize{1525, 874};
+
+    QSize defaultFullSize(const QMainWindow *window) {
+        QSize size = kDefaultFullSize;
+        if (const QScreen *screen = window->screen()) {
+            // The frame is known once the window has been shown; before that, room for a
+            // usual one (ShadowlosFitScreen allows the same).
+            QSize frame = window->frameGeometry().size() - window->size();
+            if (!window->isVisible()) frame = frame.expandedTo(QSize(16, 48));
+            size = size.boundedTo(screen->availableGeometry().size() - frame);
         }
-        if (window->isMaximized() || window->screen() == nullptr) return;
+        return size.expandedTo(window->minimumSize());
+    }
+
+    // Keeps the window's frame inside its screen's work area: smaller if it has to be (never
+    // below the minimum), then moved back in.
+    void keepOnScreen(QMainWindow *window) {
+        if (window->isMaximized() || window->isFullScreen() || window->screen() == nullptr) return;
         const QRect area = window->screen()->availableGeometry();
         QRect frame = window->frameGeometry();
         const QSize extra = frame.size() - window->size();
@@ -2424,6 +2439,13 @@ namespace Shadowlos::Chrome {
         at.setX(std::clamp(at.x(), area.left(), std::max(area.left(), area.right() - frame.width() + 1)));
         at.setY(std::clamp(at.y(), area.top(), std::max(area.top(), area.bottom() - frame.height() + 1)));
         if (at != frame.topLeft()) window->move(at);
+    }
+
+    // The full view's saved geometry, kept on screen; the default size when there is none.
+    void restoreFullGeometry(QMainWindow *window) {
+        const QByteArray saved = QByteArray::fromBase64(Configs::dataManager->settingsRepo->shadowlos_full_geometry.toLatin1());
+        if (saved.isEmpty() || !window->restoreGeometry(saved)) window->resize(defaultFullSize(window));
+        keepOnScreen(window);
     }
 
     // Shows one of the three views. save: remember it (a pick from the «Вид» list); the
@@ -3133,12 +3155,26 @@ namespace Shadowlos::Chrome {
             // The saved size once more: MainWindow restored it against the minimum of the row as
             // the .ui lays it out (every part shown), which is wider than a full view's own.
             if (view != View::Minimal && !window->isMaximized() && !window->isFullScreen()) {
-                const QStringList saved = Configs::dataManager->settingsRepo->mw_size.split(QLatin1Char('x'));
+                const auto *settings = Configs::dataManager->settingsRepo.get();
+                const QStringList saved = settings->mw_size.split(QLatin1Char('x'));
                 const QSize want = saved.size() == 2 ? QSize(saved[0].toInt(), saved[1].toInt()) : QSize();
                 // A size saved in Минимальный is not a full view's (applyView restored that one).
-                if (want.width() >= 700 && want.height() > 0 && want.width() < window->width())
+                if (want.width() >= 700 && want.height() > 0 && want.width() < window->width()) {
                     window->resize(want.expandedTo(window->minimumSize()));
+                } else if (settings->mw_size.isEmpty() && settings->mainWindowGeometry.isEmpty()) {
+                    // A first start: nothing is saved yet. The place stays the system's unless
+                    // the window would hang off the screen (a window not shown yet, started in
+                    // the tray, has no place to keep).
+                    window->resize(defaultFullSize(window));
+                    if (window->isVisible()) keepOnScreen(window);
+                    qDebug().noquote() << "[layout] first start:" << window->size();
+                }
             }
+            // Until the user moves the handle, the list gets three parts of the height and the
+            // logs two, as designed (equal halves left the list six rows at the default size).
+            // The splitter keeps the shares while the lower pane is hidden (Обычный) and saves
+            // them on exit, so they also hold when Продвинутый is opened later.
+            if (Configs::dataManager->settingsRepo->splitter_state.isEmpty()) ui->splitter->setSizes({300, 200});
             installStartupLatencyTest(window, ui);
             installCheckHint(ui);
             installLogPause(ui);

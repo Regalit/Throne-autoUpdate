@@ -82,16 +82,27 @@ namespace {
         return ru.match(name).hasMatch();
     }
 
+    // White-list (БС) servers sit behind a paid CDN: their latency is to a nearby CDN edge, so it
+    // beats real servers, while the speed through them is a few Mbit/s (28.12: a user on Ростелеком
+    // with no blocks was put on «Франция 1 БС» at 4 Mbit/s). Ivan 17.12: no CDN without white lists.
+    bool isCdnServer(const std::shared_ptr<Configs::Profile>& ent) {
+        const QString name = ent->outbound ? ent->outbound->name : QString();
+        return name.contains(QStringLiteral("БС")) || name.contains(QStringLiteral("CDN"), Qt::CaseInsensitive);
+    }
+
     // Shadowlos: with nothing picked, start goes to the fastest server of a recent latency test.
     // The server started last stays whenever that test still shows it working: a user is only
     // moved off a server that has stopped answering. Results older than half an hour are ignored,
-    // since a server that answered then may be down now. -1 leaves the choice to the old rules.
+    // since a server that answered then may be down now. A БС server is picked only when no
+    // regular server answered (the user may well be under white lists then); the user can still
+    // start one by hand. -1 leaves the choice to the old rules.
     int bestProfileToStart(int lastId) {
         const auto group = Configs::dataManager->groupsRepo->CurrentGroup();
         if (!group) return -1;
         constexpr qint64 kFreshSecs = 30 * 60;
         const qint64 now = QDateTime::currentSecsSinceEpoch();
-        std::shared_ptr<Configs::Profile> best;
+        std::shared_ptr<Configs::Profile> best, bestCdn;
+        bool lastIsCdn = false;
         for (const int id : group->Profiles()) {
             const auto ent = Configs::dataManager->profilesRepo->GetProfile(id);
             if (ent == nullptr || ent->latency <= 0 || isRussianExit(ent)) continue;
@@ -99,10 +110,17 @@ namespace {
             // once it is the tunnel, so it is never chosen for the user.
             if (ent->type != QStringLiteral("vless") && ent->type != QStringLiteral("xrayvless")) continue;
             if (now - ent->latency_at > kFreshSecs) continue;
-            if (id == lastId) return id;
-            if (best == nullptr || ent->latency < best->latency) best = ent;
+            const bool cdn = isCdnServer(ent);
+            if (id == lastId) {
+                if (!cdn) return id;
+                lastIsCdn = true;
+            }
+            auto &slot = cdn ? bestCdn : best;
+            if (slot == nullptr || ent->latency < slot->latency) slot = ent;
         }
-        return best != nullptr ? best->id : -1;
+        if (best != nullptr) return best->id;
+        if (lastIsCdn) return lastId;
+        return bestCdn != nullptr ? bestCdn->id : -1;
     }
 }
 

@@ -38,6 +38,9 @@ namespace Shadowlos::Routing {
         constexpr qint64 kRetryAfterSecs = 30 * 60;
 
         enum Mode { Comfy = 0, Regional = 1, AllVpn = 2 };
+        // Ivan 28.12: «Под ваш регион» is hidden until the server has real regional rules (it
+        // was only a copy of «Удобный»); flip back to bring the segment and its refresh back.
+        constexpr bool kRegionalShown = false;
 
         QString translate(const char *text) {
             return QCoreApplication::translate("ShadowlosRouting", text);
@@ -222,6 +225,8 @@ namespace Shadowlos::Routing {
         auto *row = new QHBoxLayout(box);
         row->setContentsMargins(4, 4, 4, 4);
         row->setSpacing(2);
+        // Someone left on the hidden «Под ваш регион» goes to «Удобный», whose rules it copied.
+        if (!kRegionalShown && currentMode() == Regional) select(Comfy);
         auto *group = new QButtonGroup(box);
         group->setExclusive(false); // none checked while the user's own profile is active
 
@@ -231,6 +236,7 @@ namespace Shadowlos::Routing {
             {Regional, RegionalName, translate("Rules picked for your region and provider")},
         };
         for (const auto &item : items) {
+            if (!kRegionalShown && item.mode == Regional) continue;
             auto *button = new QToolButton(box);
             button->setObjectName(QStringLiteral("slRouteMode%1").arg(item.mode));
             button->setText(item.text);
@@ -267,11 +273,11 @@ namespace Shadowlos::Routing {
                 lastRoute = settings()->current_route_id;
                 sync();
             }
-            maybeRefresh();
+            if (kRegionalShown) maybeRefresh();
         });
         poll->start();
         sync();
-        QTimer::singleShot(3000, box, [] { maybeRefresh(); });
+        if (kRegionalShown) QTimer::singleShot(3000, box, [] { maybeRefresh(); });
         return box;
     }
 

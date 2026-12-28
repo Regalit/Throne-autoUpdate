@@ -98,10 +98,39 @@ QVariant ProfilesTableModel::data(const QModelIndex &index, int role) const {
     const bool isRunning = (profile->id == startedId);
     QColor linkColor = isRunning ? QApplication::palette().link().color() : QColor();
 
+    // Shadowlos: the parts of a row, for the theme's own painting.
+    switch (role) {
+    case ServerCheckedRole: return profile->HasServerCheck();
+    case CheckLatencyRole: {
+        if (profile->latency == Configs::kLatencyConnectOnly || !profile->HasServerCheck()) return {};
+        const int ms = profile->CheckLatency();
+        return ms > 0 ? QVariant(ms) : QVariant();
+    }
+    case CheckOkRole: return profile->CheckFailed().isEmpty();
+    case ExitCountryRole: return profile->test_country;
+    case DownSpeedRole:
+    case UpSpeedRole:
+    case ExitIpRole: {
+        const auto group = Configs::dataManager->groupsRepo->GetGroup(profile->gid);
+        if (group == nullptr) return QString();
+        const auto show = group->test_items_to_show;
+        if (role == ExitIpRole)
+            return show == Configs::testShowItems::all || show == Configs::testShowItems::ipOnly ? profile->ip_out : QString();
+        if (show != Configs::testShowItems::all && show != Configs::testShowItems::speedOnly) return QString();
+        const QString &speed = role == DownSpeedRole ? profile->dl_speed : profile->ul_speed;
+        return speed == QLatin1String("N/A") ? QString() : speed;
+    }
+    case TrafficUpRole: return profile->traffic_uplink;
+    case TrafficDownRole: return profile->traffic_downlink;
+    default: break;
+    }
+
     if (isServiceColumn(index.column())) {
         const auto name = Configs::kCheckServices.value(index.column() - ColServiceFirst);
         const auto state = profile->CheckService(name);
         switch (role) {
+        case ServiceStateRole:
+            return static_cast<int>(state);
         case Qt::DisplayRole:
             return state == Configs::ServiceState::Unknown ? QString() : QStringLiteral("\u25CF");
         case Qt::TextAlignmentRole:
@@ -162,7 +191,9 @@ QVariant ProfilesTableModel::data(const QModelIndex &index, int role) const {
 
 QVariant ProfilesTableModel::headerData(int section, Qt::Orientation orientation, int role) const {
     if (orientation == Qt::Horizontal && isServiceColumn(section)) {
-        if (role == Qt::DisplayRole) return Configs::kCheckServices.value(section - ColServiceFirst);
+        // Shadowlos theme: the header shows only the service's icon; its name is the standard hint.
+        if (role == Qt::DisplayRole || role == Qt::ToolTipRole || role == Qt::AccessibleTextRole)
+            return Configs::kCheckServices.value(section - ColServiceFirst);
         if (role == Qt::TextAlignmentRole) return int(Qt::AlignCenter);
         return {};
     }

@@ -11,6 +11,7 @@
 #include <QTextCursor>
 
 #include "3rdparty/qv2ray/v2/ui/LogHighlighter.hpp"
+#include "include/ui/shadowlos/ShadowlosChrome.hpp"
 
 namespace {
     constexpr qsizetype MAX_PENDING_LOG_CHARS = 2 * 1024 * 1024;
@@ -36,7 +37,9 @@ void MainWindow::applyLogBrowserFont() {
 void MainWindow::setLogHighlighter(bool darkMode) {
     // A QSyntaxHighlighter is never evicted by constructing another, so the old one must be deleted.
     delete logHighlighter;
-    logHighlighter = new SyntaxHighlighter(darkMode, qvLogDocument);
+    // Shadowlos: the theme's own log colours while it is on.
+    logHighlighter = Shadowlos::Chrome::ThemeActive() ? Shadowlos::Chrome::MakeLogHighlighter(qvLogDocument)
+                                                       : new SyntaxHighlighter(darkMode, qvLogDocument);
 }
 
 void MainWindow::append_log(const QString &log) {

@@ -5,6 +5,8 @@
 #include "include/database/DatabaseManager.h"
 #include "include/database/SettingsRepo.h"
 #include "include/global/Logger.hpp"
+#include "include/ui/shadowlos/ShadowlosChrome.hpp"
+#include "include/ui/shadowlos/ShadowlosLook.hpp"
 #include "include/ui/shadowlos/ShadowlosJournal.hpp"
 #include "NkrVersion.h"
 
@@ -245,7 +247,6 @@ namespace Shadowlos::Updater {
             QPointer<StatusLine> status;
             QPointer<QTimer> spin;
             QPointer<QTimer> clear;
-            QPixmap glyph; // the refresh icon at 2x, spun while busy
             int angle = 0;
             bool manual = false;    // the user pressed «Обновить» and waits for this check
             // An apply has been asked for: the app is on its way out (prepare_exit runs a nested
@@ -275,24 +276,33 @@ namespace Shadowlos::Updater {
             }
         }
 
-        // Turns the arrow inside the icon's square; the square itself stays put.
-        QIcon spinFrame(const QPixmap &glyph, int angle) {
-            QPixmap frame(glyph.size());
-            frame.setDevicePixelRatio(glyph.devicePixelRatio());
+        // The pill's icons sit on a canvas 4 px wider than the 16 px glyph, as the other little
+        // pills' (ShadowlosChrome's stylePill): the gap to the text.
+        constexpr int kGlyph = 16, kCanvas = 20;
+
+        // The library's «update» glyph: accent, or white on the filled pill of a ready update.
+        QIcon glyphIcon(bool ready) {
+            return Shadowlos::Look::icon(ready ? "update-white" : "update", kGlyph, kCanvas - kGlyph);
+        }
+
+        // While a check or a download runs: an arc turning on a faint ring, in the glyph's place.
+        QIcon spinFrame(int angle, bool ready) {
+            QPixmap frame(kCanvas * 2, kGlyph * 2);
             frame.fill(Qt::transparent);
-            const QSizeF size = QSizeF(glyph.size()) / glyph.devicePixelRatio();
-            const QPointF c(size.width() / 2, size.height() / 2);
             QPainter p(&frame);
-            p.setRenderHint(QPainter::SmoothPixmapTransform);
             p.setRenderHint(QPainter::Antialiasing);
-            p.drawPixmap(QPointF(0, 0), glyph);
-            QPainterPath circle;
-            circle.addEllipse(c, size.width() * 0.36, size.height() * 0.36);
-            p.setClipPath(circle);
-            p.translate(c);
-            p.rotate(angle);
-            p.translate(-c);
-            p.drawPixmap(QPointF(0, 0), glyph);
+            p.scale(2, 2);
+            const QColor color = ready ? QColor(Qt::white) : QColor(0x33, 0x99, 0xFF);
+            QColor faint = color;
+            faint.setAlphaF(0.25);
+            const QRectF ring(2, 2, kGlyph - 4, kGlyph - 4);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(faint, 1.6));
+            p.drawEllipse(ring);
+            p.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap));
+            p.drawArc(ring, (90 - angle) * 16, -100 * 16);
+            p.end();
+            frame.setDevicePixelRatio(2);
             return QIcon(frame);
         }
 
@@ -304,7 +314,7 @@ namespace Shadowlos::Updater {
             } else if (!busy && st.spin->isActive()) {
                 st.spin->stop();
                 st.angle = 0;
-                st.button->setIcon(QIcon(st.glyph));
+                st.button->setIcon(glyphIcon(!st.ready.isEmpty()));
             }
         }
 
@@ -314,6 +324,7 @@ namespace Shadowlos::Updater {
             if (!st.button) return;
             const bool ready = !version.isEmpty();
             st.button->setProperty("slUpdateReady", ready);
+            if (!st.spin || !st.spin->isActive()) st.button->setIcon(glyphIcon(ready));
             st.button->setToolTip(ready ? translate("Version %1 is ready. Press to update.").arg(version)
                                         : translate("Check for updates"));
             st.button->style()->unpolish(st.button);
@@ -602,13 +613,12 @@ namespace Shadowlos::Updater {
         auto &st = state();
         st.button = button;
         st.status = status;
-        st.glyph = button->icon().pixmap(button->iconSize(), 2.0);
         st.spin = new QTimer(button);
         st.spin->setInterval(40);
         QObject::connect(st.spin.data(), &QTimer::timeout, button, [] {
             auto &st = state();
             st.angle = (st.angle + 12) % 360;
-            if (st.button) st.button->setIcon(spinFrame(st.glyph, st.angle));
+            if (st.button) st.button->setIcon(spinFrame(st.angle, !st.ready.isEmpty()));
         });
         // «Последняя версия» and errors go after a while.
         st.clear = new QTimer(button);
@@ -632,7 +642,17 @@ namespace Shadowlos::Updater {
         look->start();
 #else
         Q_UNUSED(window)
-        button->hide();
+        // Dev screenshots off Windows: «update» shows the pill, «update-ready» its ready state,
+        // «update-busy» the turning arc.
+        const QStringList demo = Shadowlos::Chrome::UiDemo().split(QLatin1Char(','));
+        if (demo.contains(QStringLiteral("update")) || demo.contains(QStringLiteral("update-ready")) ||
+            demo.contains(QStringLiteral("update-busy"))) {
+            state().button = button;
+            setReady(demo.contains(QStringLiteral("update-ready")) ? QStringLiteral("9.9.9") : QString());
+            if (demo.contains(QStringLiteral("update-busy"))) button->setIcon(spinFrame(60, false));
+        } else {
+            button->hide();
+        }
         status->hide();
 #endif
         return status;

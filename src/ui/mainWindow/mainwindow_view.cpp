@@ -134,9 +134,9 @@ void MainWindow::refresh_status(const QString &traffic_update) {
             ui->label_speed->setText("");
         }
         else if (traffic_update_cache == "") {
-            ui->label_speed->setText(Shadowlos::Chrome::StatusLine(QObject::tr("Proxy: %1\nDirect: %2").arg("", "")));
+            ui->label_speed->setText(Shadowlos::Chrome::SpeedLine(QObject::tr("Proxy: %1\nDirect: %2").arg("", "")));
         } else {
-            ui->label_speed->setText(Shadowlos::Chrome::StatusLine(traffic_update_cache));
+            ui->label_speed->setText(Shadowlos::Chrome::SpeedLine(traffic_update_cache));
         }
     };
 
@@ -336,8 +336,9 @@ void MainWindow::refresh_proxy_list_column_size() {
         }
         // Shadowlos: a server check result ("213 ms, does not open: Instagram") must not be cut:
         // neither a width saved by the user nor one measured before the check may be narrower.
+        // The Shadowlos theme draws the result its own way and sets the widths itself (ShadowlosTable.cpp).
         int want = 0;
-        {
+        if (!Shadowlos::Chrome::ThemeActive()) {
             const auto *model = ui->profilesTableView->model();
             const QFontMetrics metrics(ui->profilesTableView->font());
             const int rows = model == nullptr ? 0 : qMin(model->rowCount(), 500);

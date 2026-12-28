@@ -1,29 +1,34 @@
 /*
  * Shadowlos theme.
  *
- * Colours: the design library (shadowlos-ui), step for step since 1.0.33. Layout: the "Windows" page of the "Shadolos APK" Figma file, plus its
- * "Typography & Colors" page for everything the Windows mock-up does not show
- * (dialogs, forms, menus). Selected with Settings -> Theme -> "Shadowlos".
+ * The look of the design library (shadowlos-ui, the Android app's kit) on the Windows app:
+ * its colours, type sizes, pills, switches and text tabs. Selected with Settings -> Theme ->
+ * "Shadowlos". The same tokens are in include/ui/shadowlos/ShadowlosLook.hpp for what is
+ * painted in code (the power button, the server list, the «Вид» pill).
  *
- * Palette (Figma names):
- *   Black   #0A0B0D  window background
- *   Gray 90 #121519  menu card, inputs, status card
- *   Gray 85 #1A1E23  cards, table rows, header
- *   Gray 80 #23282F  alternate rows, hover
- *   Gray 70 #2F343D  borders, separators
- *   Gray 60 #4B535D  strong borders, disabled glyphs
- *   Gray 40 #687382  muted text
- *   Gray 20 #C5CBD3  secondary text
- *   Blue 40 #3399FF  accent; Blue 50 #0080FF; Blue 60 #0066CC; selection #0B2A4A
+ * Tokens:
+ *   bg      #0A0B0D  window, a track inside a card
+ *   s1      #121519  cards, bars
+ *   s2      #1A1E23  controls on a card, menus
+ *   s3      #23282F  a selected or hovered control; separators
+ *   line2   #2F343D  outlines, scroll thumbs
+ *   t1      #EFF2F5  text
+ *   t2      #8792A1  secondary text
+ *   t3      #687382  disabled text
+ *   accent  #3399FF  fill #0080FF  tint #061F37
+ *   green   #66D68B  yellow #FFCD57  red #FF6B72 / #EC3C45
+ *
+ * Type (px / weight): title2 22/700, headline 17/500, callout 16, subheadline 15, footnote 13,
+ * caption1 12.
  *
  * The font family is set on the application by ThemeManager, not here, so
  * widgets that pick a monospace font with setFont() keep it.
  *
  * Main-window objects tagged by ShadowlosChrome:
  *   QFrame#slMenuCard, QFrame#slCard, QFrame#slStatusPanel, QFrame#slBottomBar
- *   QToolButton[slRole="menu"|"pill"|"viewWord"|"link"], QToolButton#slFilterButton
+ *   QToolButton[slRole="menu"|"pill"|"segment"|"viewWord"|"link"], QToolButton#slFilterButton
  *   QCheckBox[slRole="toggle"], QLabel[slRole="toggleLabel"|"status"|"corner"|"badge"|"updateStatus"|"updateStatusTag"]
- *   QLabel[slRole="statusTitle"|"statusDetail"|"statusAction"|"viewItemName"|"viewItemLine"], QFrame#slViewItem
+ *   QLabel[slRole="statusTitle"|"statusDetail"|"statusError"|"statusAction"|"viewItemName"|"viewItemLine"], QFrame#slViewItem
  *   QLabel[slRole="viewLineText"|"improveLabel"|"improveHint"]
  */
 
@@ -33,9 +38,10 @@ QMainWindow, QDialog {
     background-color: #0A0B0D;
 }
 
+/* The system's plain hint, in the theme's colours. */
 QToolTip {
     background-color: #1A1E23;
-    color: #FFFFFF;
+    color: #EFF2F5;
     border: 1px solid #2F343D;
     border-radius: 8px;
     padding: 6px 8px;
@@ -54,168 +60,163 @@ QFrame#slMenuCard {
 }
 
 QFrame#slCard {
-    background-color: #1A1E23;
+    background-color: #121519;
     border: none;
-    border-radius: 16px;
+    border-radius: 20px;
 }
 
-/* The bottom bar: version, blocking badge, region, routing switch, speed. */
+/* The bottom bar: version, «Улучшение обхода», blocking badge, routing switch, speed. */
 QFrame#slBottomBar {
     background-color: #121519;
     border: none;
     border-radius: 16px;
 }
 
-/* The status card in the top row: plain status words, progress, the mascot area. */
+/* The status card in the top row: plain status words, progress, the mascot. */
 QFrame#slStatusPanel {
-    background-color: #1A1E23;
+    background-color: #121519;
     border: none;
-    border-radius: 16px;
+    border-radius: 20px;
 }
 
 QLabel[slRole="statusTitle"] {
-    color: #FFFFFF;
-    font-size: 16px;
+    color: #EFF2F5;
+    font-size: 22px;
     font-weight: 700;
     background: transparent;
 }
 
-QFrame#slStatusPanel[slMini="true"] QLabel[slRole="statusTitle"] {
-    font-size: 22px;
+/* «Подключено». */
+QLabel[slRole="statusTitle"][slOn="true"] {
+    color: #3399FF;
 }
 
 QLabel[slRole="statusDetail"] {
     color: #8792A1;
-    font-size: 12px;
+    font-size: 15px;
     background: transparent;
 }
 
-QFrame#slStatusPanel[slMini="true"] QLabel[slRole="statusDetail"] {
-    font-size: 14px;
+/* The connected server's name. */
+QLabel[slRole="statusDetail"][slName="true"] {
+    color: #EFF2F5;
 }
 
-QLabel[slRole="statusDetail"][slError="true"] {
+/* The problem line under the status, after the warning sign. */
+QLabel[slRole="statusError"] {
     color: #FF6B72;
+    font-size: 13px;
+    background: transparent;
 }
 
 QLabel[slRole="statusAction"] {
     color: #3399FF;
-    font-size: 12px;
+    font-size: 13px;
     background: transparent;
 }
 
+/* 10 px high: a dark track, the fill 2 px inside it. */
 QProgressBar#slStatusProgress {
-    background-color: #2F343D;
+    background-color: #0A0B0D;
     border: none;
-    border-radius: 2px;
-    min-height: 4px;
-    max-height: 4px;
+    border-radius: 5px;
+    padding: 2px;
+    min-height: 6px;
+    max-height: 6px;
 }
 
 QProgressBar#slStatusProgress::chunk {
     background-color: #3399FF;
-    border-radius: 2px;
+    border-radius: 3px;
 }
-
 
 /* Thin separators in the bottom bar. */
 QFrame#slSep {
-    background-color: #2F343D;
+    background-color: #23282F;
     border: none;
 }
 
-/* The «Вид» list: a name over a short line, the current view marked. */
+/* The «Вид» list: a name over a short line, the current view marked with a check
+   (ShadowlosChrome's ViewItem paints it). */
 QMenu#slViewMenu {
-    padding: 6px;
+    background-color: #1A1E23;
+    border: 1px solid #2F343D;
+    border-radius: 16px;
+    padding: 5px;
 }
 
 QFrame#slViewItem {
     background: transparent;
-    border-radius: 8px;
+    border-radius: 12px;
+    margin: 1px;
 }
 
-QFrame#slViewItem:hover {
+QFrame#slViewItem:hover,
+QFrame#slViewItem:focus,
+QFrame#slViewItem[slCurrent="true"] {
     background-color: #23282F;
 }
 
-QFrame#slViewItem[slCurrent="true"] {
-    background-color: #0B2A4A;
-}
-
 QLabel[slRole="viewItemName"] {
-    color: #FFFFFF;
-    font-size: 13px;
+    color: #EFF2F5;
+    font-size: 15px;
     font-weight: 500;
     background: transparent;
 }
 
 QLabel[slRole="viewItemLine"] {
     color: #8792A1;
-    font-size: 11px;
+    font-size: 12px;
     background: transparent;
 }
 
-/* Минимальный: «Вид: Минимальный · Обычный · Продвинутый», one quiet centred line under the
-   cards; the current view in a light accent, a click on a name switches to it. */
+/* Минимальный: «Вид:  Минимальный  Обычный  Продвинутый», one quiet centred line under the
+   cards; the current view underlined like a tab, a click on a name switches to it. */
 QLabel[slRole="viewLineText"] {
-    color: #768190;
+    color: #8792A1;
     font-size: 13px;
     background: transparent;
 }
 
+/* The names are painted by ShadowlosChrome's ViewWord. */
 QToolButton[slRole="viewWord"] {
     background: transparent;
     border: none;
-    border-radius: 6px;
-    color: #8792A1;
-    font-size: 13px;
-    padding: 2px 4px;
 }
 
-QToolButton[slRole="viewWord"]:hover {
-    color: #C5CBD3;
-}
-
-QToolButton[slRole="viewWord"][slCurrent="true"] {
-    color: #80BFFF;
-    font-weight: 500;
-}
-
-/* Dev builds, bottom bar (Обычный): «Улучшение обхода» before its switch, and the hint while
-   it is off. Plain grey text, no background or frame. */
+/* Bottom bar: «Улучшение обхода» before its switch, and the hint while it is off. */
 QLabel[slRole="improveLabel"] {
-    color: #8792A1;
-    font-size: 12px;
-    font-weight: 500;
+    color: #EFF2F5;
+    font-size: 13px;
     background: transparent;
 }
 
 QLabel[slRole="improveHint"] {
-    color: #768190;
+    color: #8792A1;
     font-size: 12px;
     background: transparent;
 }
 
 QLabel[slRole="status"] {
     color: #8792A1;
-    font-size: 10px;
-    font-weight: 500;
+    font-size: 12px;
     background: transparent;
 }
 
-/* The status card's ends: the version (left) and the connect stopwatch (right).
-   Quieter than the status text, like the Android app's corner watermarks. */
+/* The version in the bottom bar and the connect stopwatch in the status card (its font, with
+   digits of one width, is set in code). */
 QLabel[slRole="corner"] {
-    color: #687382;
-    font-size: 10px;
-    font-weight: 500;
+    color: #8792A1;
     background: transparent;
+}
+
+QLabel#slCornerVersion {
+    font-size: 12px;
 }
 
 QLabel[slRole="toggleLabel"] {
-    color: #FFFFFF;
-    font-size: 12px;
-    font-weight: 500;
+    color: #EFF2F5;
+    font-size: 16px;
     background: transparent;
 }
 
@@ -223,22 +224,28 @@ QLabel[slRole="toggleLabel"]:disabled {
     color: #687382;
 }
 
-/* Program / Settings / Groups / Routing / Tools */
+/* Program / Settings / Groups / Routing / Tools: 32 px high, the chevron 4 px after the word.
+   A tool button is about 10 px wider than its text and padding (two spaces and 3 px, in
+   QToolButton's and the sheet style's size hints), 5 px on each side of a centred word: the
+   paddings here and on the segments are that much smaller than the design's 12 / 26 px. */
 QToolButton[slRole="menu"] {
     background-color: transparent;
     border: none;
-    border-radius: 6px;
-    color: #FFFFFF;
-    font-size: 12px;
+    border-radius: 10px;
+    color: #EFF2F5;
+    font-size: 13px;
     font-weight: 500;
-    padding: 8px 32px 8px 12px;
+    padding: 0px 21px 0px 7px;
+    min-height: 32px;
+    max-height: 32px;
 }
 
 QToolButton[slRole="menu"]:hover {
     background-color: #1A1E23;
 }
 
-QToolButton[slRole="menu"]:pressed {
+QToolButton[slRole="menu"]:pressed,
+QToolButton[slRole="menu"]:open {
     background-color: #23282F;
 }
 
@@ -246,20 +253,33 @@ QToolButton[slRole="menu"]::menu-indicator {
     image: url(:/shadowlos/icons/chevron-down.png);
     subcontrol-origin: padding;
     subcontrol-position: center right;
-    width: 16px;
-    height: 16px;
-    right: 12px;
+    width: 14px;
+    height: 14px;
+    right: 8px;
 }
 
-/* Add config / Update config / Measure speed / Measure latency / Debug */
+/* Add config / Update config / Measure speed / Measure latency: 44 px pills; a circle with the
+   icon alone until the window is wide enough for the labels (ShadowlosChrome's WideWatch).
+   The icon's canvas is 6 px wider than the icon, at its right: alone, the icon is centred by
+   the 6 px of left padding; with a label the design's 14 px before the icon and 18 px after
+   the text come out of 12 and 7 px here (the style adds 2 px before the icon and about 11 px
+   after the text). */
 QToolButton[slRole="pill"] {
-    background-color: #121519;
+    background-color: #1A1E23;
     border: none;
-    border-radius: 12px;
-    color: #FFFFFF;
-    font-size: 12px;
+    border-radius: 22px;
+    color: #EFF2F5;
+    font-size: 16px;
     font-weight: 500;
-    padding: 8px 12px 8px 8px;
+    padding: 0px 0px 0px 6px;
+    /* Also set in code (stylePill). Said here too, because another theme's sheet may give
+       tool buttons a minimum height of its own, and Qt then drops the code's on the way back. */
+    min-height: 44px;
+    max-height: 44px;
+}
+
+QWidget#slCentral[slWide="true"] QToolButton[slRole="pill"] {
+    padding: 0px 7px 0px 12px;
 }
 
 QToolButton[slRole="pill"]:hover {
@@ -267,33 +287,77 @@ QToolButton[slRole="pill"]:hover {
 }
 
 QToolButton[slRole="pill"]:pressed {
-    background-color: #0A0B0D;
+    background-color: #2F343D;
 }
 
 QToolButton[slRole="pill"]:disabled {
+    background-color: #1A1E23;
     color: #687382;
 }
 
-/* «Обновить» while a verified update is ready: the ordinary pill with a quiet accent outline
-   (the 1px border comes out of the padding, so the pill keeps its size). */
+QToolButton[slRole="pill"]::menu-indicator {
+    image: none;
+    width: 0px;
+}
+
+/* The small pills: «Обновить» in the menu bar, «Отправить в поддержку» and «Пауза» over the log
+   (10 px before the icon and 14 px after the text, less what the style adds). */
+QToolButton[slRole="pill"][slSmall="true"],
+QWidget#slCentral[slWide="true"] QToolButton[slRole="pill"][slSmall="true"] {
+    border-radius: 16px;
+    font-size: 13px;
+    padding: 0px 4px 0px 8px;
+    min-height: 32px;
+    max-height: 32px;
+}
+
+/* Over the window, not on a card. */
+QToolButton#slLogPause,
+QToolButton#slLogSupport {
+    background-color: #121519;
+}
+
+QToolButton#slLogPause:hover,
+QToolButton#slLogSupport:hover {
+    background-color: #1A1E23;
+}
+
+QToolButton#slLogPause:pressed,
+QToolButton#slLogSupport:pressed {
+    background-color: #23282F;
+}
+
+QToolButton#slLogSupport:disabled {
+    background-color: #121519;
+}
+
+/* «Обновить» while a verified update is ready: filled with the accent, white on it. */
 QToolButton#slAppUpdate[slUpdateReady="true"] {
-    border: 1px solid #3399FF;
-    padding: 7px 11px 7px 7px;
+    background-color: #0080FF;
+    color: #FFFFFF;
+}
+
+QToolButton#slAppUpdate[slUpdateReady="true"]:hover {
+    background-color: #3399FF;
+}
+
+QToolButton#slAppUpdate[slUpdateReady="true"]:pressed {
+    background-color: #0066CC;
 }
 
 /* Its status line: «У вас последняя версия …», «Скачиваю … 45%», errors. */
 QLabel[slRole="updateStatus"] {
     background: transparent;
-    color: #C5CBD3;
+    color: #8792A1;
     font-size: 12px;
 }
 
-/* The same line in a narrow window, hung under the button as a quiet tag (badge colours). */
+/* The same line in a narrow window, hung under the button as a quiet tag. */
 QLabel[slRole="updateStatusTag"] {
     background-color: #1A1E23;
     border: 1px solid #2F343D;
     border-radius: 8px;
-    color: #C5CBD3;
+    color: #8792A1;
     font-size: 12px;
     padding: 2px 8px;
 }
@@ -303,40 +367,50 @@ QLabel[slRole="updateStatusTag"][slError="true"] {
     color: #FF6B72;
 }
 
-/* Routing switch in the menu card: three segments, the active one marked like a selected tab. */
+/* The routing switch in the bottom bar, the library's segmented control: a dark track, the
+   chosen segment raised on it. */
+QWidget#slRouteSwitch {
+    background-color: #0A0B0D;
+    border-radius: 14px;
+}
+
 QToolButton[slRole="segment"] {
-    background-color: #121519;
-    border: 1px solid #2F343D;
+    background-color: transparent;
+    border: none;
     border-radius: 10px;
-    color: #C5CBD3;
-    font-size: 12px;
+    color: #8792A1;
+    font-size: 13px;
     font-weight: 500;
-    padding: 6px 10px;
+    padding: 0px 9px;
 }
 
 QToolButton[slRole="segment"]:hover {
-    background-color: #23282F;
+    background-color: transparent;
+    color: #EFF2F5;
 }
 
 QToolButton[slRole="segment"]:checked {
-    background-color: #0B2A4A;
-    border-color: #3399FF;
-    color: #3399FF;
+    background-color: #23282F;
+    color: #EFF2F5;
 }
 
-/* Dev builds: the blocking badge and the region line in the bottom bar, quiet text. */
+QToolButton[slRole="segment"]:disabled {
+    background-color: transparent;
+    color: #4B535D;
+}
+
+/* The blocking badge and the region line in the bottom bar, quiet text. */
 QLabel[slRole="badge"] {
     background: transparent;
     border: none;
-    color: #C5CBD3;
+    color: #8792A1;
     font-size: 12px;
-    font-weight: 500;
     padding: 0px;
 }
 
 QLabel#slBlockingDot {
     background-color: #687382;
-    border-radius: 4px;
+    border-radius: 3px;
 }
 
 QLabel#slBlockingDot[slLevel="ok"] {
@@ -344,19 +418,19 @@ QLabel#slBlockingDot[slLevel="ok"] {
 }
 
 QLabel#slBlockingDot[slLevel="warn"] {
-    background-color: #F9B61A;
+    background-color: #FFCD57;
 }
 
 QLabel#slBlockingDot[slLevel="bad"] {
     background-color: #EC3C45;
 }
 
-/* Dev builds: «Улучшение обхода блокировок» (ShadowlosImprove). Cards are QFrame#slCard. */
+/* «Улучшение обхода блокировок» (ShadowlosImprove). Cards are QFrame#slCard. */
 QToolButton[slRole="link"] {
     background: transparent;
     border: none;
     color: #3399FF;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     padding: 0px 2px;
 }
@@ -367,40 +441,39 @@ QToolButton[slRole="link"]:hover {
 }
 
 QLabel[slRole="improveHeading"] {
-    color: #687382;
+    color: #8792A1;
     font-size: 13px;
     font-weight: 500;
     background: transparent;
 }
 
 QLabel[slRole="improveSwitch"] {
-    color: #FFFFFF;
-    font-size: 14px;
+    color: #EFF2F5;
+    font-size: 15px;
     font-weight: 500;
     background: transparent;
 }
 
 QLabel[slRole="improveCardTitle"] {
-    color: #FFFFFF;
-    font-size: 14px;
+    color: #EFF2F5;
+    font-size: 15px;
     font-weight: 700;
     background: transparent;
 }
 
 QLabel[slRole="improveVerdict"] {
     color: #3399FF;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 700;
     background: transparent;
 }
 
 QLabel[slRole="improveText"] {
-    color: #C5CBD3;
+    color: #8792A1;
     font-size: 13px;
     background: transparent;
 }
 
-QLabel[slRole="improveHint"],
 QLabel[slRole="improveStatus"] {
     color: #8792A1;
     font-size: 12px;
@@ -411,12 +484,7 @@ QLabel[slRole="improveStatus"][slError="true"] {
     color: #FF6B72;
 }
 
-QToolButton[slRole="pill"]::menu-indicator {
-    image: none;
-    width: 0px;
-}
-
-/* TUN mode / System proxy / System DNS */
+/* TUN mode / System proxy / System DNS: the library's Switch, 52x32. */
 QCheckBox[slRole="toggle"] {
     spacing: 0px;
     background: transparent;
@@ -425,7 +493,7 @@ QCheckBox[slRole="toggle"] {
 QCheckBox[slRole="toggle"]::indicator,
 QCheckBox[slRole="toggle"]::indicator:hover {
     width: 52px;
-    height: 24px;
+    height: 32px;
     border: none;
     border-radius: 0px;
     background: transparent;
@@ -451,19 +519,23 @@ QCheckBox[slRole="toggle"]::indicator:checked:disabled {
     image: url(:/shadowlos/icons/toggle-on-disabled.png);
 }
 
+/* The server list's filter, at the right end of the group tabs. */
 QToolButton#slFilterButton {
-    background-color: #0B2A4A;
+    background-color: #121519;
     border: none;
-    border-radius: 8px;
-    padding: 6px;
+    border-radius: 12px;
+    padding: 0px;
+    /* 36 px: the sheet style adds 3 px to a tool button's size. */
+    min-width: 33px;
+    min-height: 33px;
 }
 
 QToolButton#slFilterButton:hover {
-    background-color: #0F3A66;
+    background-color: #1A1E23;
 }
 
 QToolButton#slFilterButton:checked {
-    background-color: #0066CC;
+    background-color: #23282F;
 }
 
 /* ------------------------------------------- main window: tabs and panes */
@@ -475,56 +547,85 @@ QTabWidget#stats_widget::pane {
     top: 0px;
 }
 
+QTabWidget#tabWidget::tab-bar,
+QTabWidget#stats_widget::tab-bar {
+    left: 16px;
+}
+
+/* The corner (the filter button; the log's pills) in the middle of the 40 px row: the style
+   puts its bottom on the pane's top, 8 px under the row. */
+QTabWidget#tabWidget::right-corner {
+    top: -10px;
+}
+
+QTabWidget#stats_widget::right-corner {
+    top: -12px;
+}
+
+/* The library's text tabs: 15 px medium, the open one light with a 2 px accent line under it.
+   The row is 40 px high: the 34 px tab and 6 px under its line; then 8 px to the list. */
 QTabWidget#tabWidget > QTabBar::tab,
 QTabWidget#stats_widget > QTabBar::tab {
-    font-size: 14px;
-    margin: 16px 4px 8px 0px;
-    padding: 6px 16px;
-}
-
-QTextBrowser#masterLogBrowser {
-    background-color: #1A1E23;
-    border: 1px solid #2F343D;
-    border-radius: 16px;
-    padding: 8px 12px;
-    color: #C5CBD3;
-    font-family: "PT Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo", monospace;
-}
-
-QTableView#profilesTableView {
-    background-color: #1A1E23;
-    alternate-background-color: #23282F;
-    border: 1px solid #2F343D;
-    border-radius: 12px;
-}
-
-QTableView#profilesTableView::item {
+    background: transparent;
     border: none;
-    border-bottom: 1px solid #2F343D;
-    padding: 0px 8px;
+    border-bottom: 2px solid transparent;
+    border-radius: 0px;
+    color: #8792A1;
+    font-size: 15px;
+    font-weight: 500;
+    padding: 9px 0px 5px 0px;
+    margin: 0px 24px 14px 0px;
 }
 
-/* Simple view (ShadowlosChrome sets slSimple and the bigger row font): a left indent. */
-QTableView#profilesTableView[slSimple="true"]::item {
-    padding: 0px 8px 0px 24px;
+QTabWidget#tabWidget > QTabBar::tab:hover:!selected,
+QTabWidget#stats_widget > QTabBar::tab:hover:!selected {
+    background: transparent;
+    color: #EFF2F5;
 }
 
-QTableView#profilesTableView[slSimple="true"] QHeaderView::section {
-    font-size: 13px;
-    padding: 11px 12px 11px 24px;
+QTabWidget#tabWidget > QTabBar::tab:selected,
+QTabWidget#stats_widget > QTabBar::tab:selected {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid #3399FF;
+    color: #EFF2F5;
 }
 
-QTableView#profilesTableView::item:selected {
-    background-color: #1C2F45;
-    color: #FFFFFF;
-}
-
-/* Row numbers. ProfilesTableVerticalHeader paints from its palette, not from ::section rules. */
-ProfilesTableVerticalHeader {
-    color: #687382;
+/* The log: a card of its own, grey lines; ShadowlosChrome's LogHighlighter colours the hosts and the errors. */
+QTextBrowser#masterLogBrowser {
+    background-color: #121519;
+    border: none;
+    border-radius: 20px;
+    padding: 12px 16px;
+    color: #8792A1;
     font-family: "PT Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo", monospace;
     font-size: 12px;
-    font-weight: 700;
+}
+
+/* The server list: one card. Its rows, header and row numbers are painted by ShadowlosTable.cpp
+   (RowDelegate, PaintHeaderSection), so there are no ::item or ::section rules for it here. */
+QTableView#profilesTableView {
+    background-color: #121519;
+    alternate-background-color: #121519;
+    border: none;
+    border-radius: 20px;
+}
+
+/* Its scroll bar lies over the rows' right edge: a 4px thumb, 5px from the card's edge. */
+QScrollBar#slTableScroll:vertical {
+    background: transparent;
+    width: 14px;
+    margin: 8px 5px 8px 5px;
+}
+
+QScrollBar#slTableScroll::handle:vertical {
+    background-color: #2F343D;
+    border-radius: 2px;
+    min-height: 32px;
+}
+
+QScrollBar#slTableScroll::handle:vertical:hover {
+    background-color: #4B535D;
 }
 
 /* The filter fields are placed at a fixed 24px height inside the header. */
@@ -558,7 +659,7 @@ QTabBar {
 
 QTabBar::tab {
     background-color: transparent;
-    color: #C5CBD3;
+    color: #8792A1;
     border: 1px solid transparent;
     font-weight: 700;
     padding: 6px 14px;
@@ -566,7 +667,7 @@ QTabBar::tab {
 }
 
 QTabBar::tab:hover:!selected {
-    color: #FFFFFF;
+    color: #EFF2F5;
     background-color: #121519;
 }
 
@@ -595,21 +696,21 @@ QTabBar::close-button {
 /* ----------------------------------------------------------------- menus */
 
 QMenu {
-    background-color: #121519;
-    color: #FFFFFF;
+    background-color: #1A1E23;
+    color: #EFF2F5;
     border: 1px solid #2F343D;
-    border-radius: 12px;
+    border-radius: 16px;
     padding: 6px;
 }
 
 QMenu::item {
     background-color: transparent;
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 7px 28px 7px 12px;
 }
 
 QMenu::item:selected {
-    background-color: #1A1E23;
+    background-color: #23282F;
 }
 
 QMenu::item:disabled {
@@ -650,7 +751,7 @@ QMenu::right-arrow {
 
 QMenuBar {
     background-color: #0A0B0D;
-    color: #FFFFFF;
+    color: #EFF2F5;
 }
 
 QMenuBar::item:selected {
@@ -662,7 +763,7 @@ QMenuBar::item:selected {
 
 QPushButton {
     background-color: #1A1E23;
-    color: #FFFFFF;
+    color: #EFF2F5;
     border: 1px solid #2F343D;
     border-radius: 10px;
     padding: 6px 16px;
@@ -680,7 +781,7 @@ QPushButton:pressed {
 }
 
 QPushButton:checked {
-    background-color: #0B2A4A;
+    background-color: #061F37;
     border-color: #3399FF;
     color: #3399FF;
 }
@@ -721,7 +822,7 @@ QPushButton::menu-indicator {
 
 QToolButton {
     background-color: #1A1E23;
-    color: #FFFFFF;
+    color: #EFF2F5;
     border: 1px solid #2F343D;
     border-radius: 8px;
     padding: 4px 8px;
@@ -737,7 +838,7 @@ QToolButton:pressed {
 }
 
 QToolButton:checked {
-    background-color: #0B2A4A;
+    background-color: #061F37;
     border-color: #3399FF;
     color: #3399FF;
 }
@@ -783,7 +884,7 @@ QComboBox,
 QDateTimeEdit,
 QKeySequenceEdit {
     background-color: #121519;
-    color: #FFFFFF;
+    color: #EFF2F5;
     border: 1px solid #2F343D;
     border-radius: 10px;
     padding: 5px 10px;
@@ -863,11 +964,11 @@ QComboBox::down-arrow:disabled {
 
 QComboBox QAbstractItemView {
     background-color: #121519;
-    color: #FFFFFF;
+    color: #EFF2F5;
     border: 1px solid #2F343D;
     padding: 4px;
     outline: 0;
-    selection-background-color: #0B2A4A;
+    selection-background-color: #061F37;
     selection-color: #FFFFFF;
 }
 
@@ -940,7 +1041,7 @@ QDoubleSpinBox::down-arrow:disabled {
 QCheckBox,
 QRadioButton {
     spacing: 8px;
-    color: #FFFFFF;
+    color: #EFF2F5;
     background: transparent;
 }
 
@@ -987,8 +1088,8 @@ QGroupBox::indicator:disabled {
 
 QCheckBox::indicator:checked:disabled,
 QGroupBox::indicator:checked:disabled {
-    background-color: #0B2A4A;
-    border-color: #0B2A4A;
+    background-color: #061F37;
+    border-color: #061F37;
     image: url(:/shadowlos/icons/check-disabled.png);
 }
 
@@ -1031,26 +1132,26 @@ QGroupBox::title {
     subcontrol-position: top left;
     left: 12px;
     padding: 0px 4px;
-    color: #C5CBD3;
+    color: #8792A1;
 }
 
 /* ------------------------------------------------------------ item views */
 
 QAbstractItemView {
     background-color: #121519;
-    alternate-background-color: #16191E;
-    color: #FFFFFF;
+    alternate-background-color: #1A1E23;
+    color: #EFF2F5;
     border: 1px solid #2F343D;
     border-radius: 10px;
     gridline-color: #2F343D;
-    selection-background-color: #0B2A4A;
+    selection-background-color: #061F37;
     selection-color: #FFFFFF;
     outline: 0;
 }
 
 QAbstractItemView::item:selected {
-    background-color: #0B2A4A;
-    color: #FFFFFF;
+    background-color: #061F37;
+    color: #EFF2F5;
 }
 
 QAbstractItemView::item:hover:!selected {
@@ -1068,7 +1169,7 @@ QHeaderView {
 
 QHeaderView::section {
     background-color: #1A1E23;
-    color: #C5CBD3;
+    color: #8792A1;
     font-size: 10px;
     font-weight: 500;
     border: none;
@@ -1077,7 +1178,7 @@ QHeaderView::section {
 }
 
 QHeaderView::section:hover {
-    color: #FFFFFF;
+    color: #EFF2F5;
 }
 
 QHeaderView::up-arrow {
@@ -1185,7 +1286,7 @@ QProgressBar {
     background-color: #1A1E23;
     border: none;
     border-radius: 6px;
-    color: #FFFFFF;
+    color: #EFF2F5;
     text-align: center;
     min-height: 12px;
 }
@@ -1212,40 +1313,4 @@ QSlider::handle:horizontal {
     height: 16px;
     margin: -6px 0px;
     border-radius: 8px;
-}
-
-/* The routing switch in the bottom bar: the same segments, a little lower. */
-QFrame#slBottomBar QToolButton[slRole="segment"] {
-    padding: 3px 10px;
-}
-
-/* A wide window: the top row's text grows with the cards (ShadowlosChrome's WideWatch). */
-QWidget#slCentral[slWide="true"] QToolButton[slRole="pill"] {
-    font-size: 15px;
-    padding: 12px 16px 12px 12px;
-}
-
-QWidget#slCentral[slWide="true"] QLabel[slRole="toggleLabel"] {
-    font-size: 15px;
-}
-
-QFrame#slStatusPanel[slWide="true"] QLabel[slRole="statusTitle"] {
-    font-size: 22px;
-}
-
-QFrame#slStatusPanel[slWide="true"] QLabel[slRole="statusDetail"] {
-    font-size: 15px;
-}
-
-QFrame#slStatusPanel[slWide="true"] QToolButton[slRole="link"] {
-    font-size: 14px;
-}
-
-QFrame#slViewItem:focus {
-    background-color: #23282F;
-}
-
-/* The traffic speed in the bottom bar (Продвинутый). */
-QFrame#slBottomBar QLabel[slRole="status"] {
-    font-size: 11px;
 }

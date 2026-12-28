@@ -13,7 +13,20 @@ namespace Configs {
 class ProfilesTableModel : public QAbstractTableModel {
     Q_OBJECT
 public:
-    enum { ProfileIdRole = Qt::UserRole };
+    enum {
+        ProfileIdRole = Qt::UserRole,
+        // Shadowlos: what the theme's own row painting reads (ShadowlosTable.cpp, RowDelegate).
+        ServerCheckedRole, // bool: the server has a full check result, whatever it says
+        CheckLatencyRole,  // int: that check's latency in ms; invalid unless the server passed
+        CheckOkRole,       // bool: every service opened in that check
+        ExitCountryRole,   // QString: ISO code of the exit country
+        DownSpeedRole,     // QString as the core gives it ("74.08Mbps"); empty when hidden for the group
+        UpSpeedRole,
+        ExitIpRole,        // QString; empty when hidden for the group
+        TrafficUpRole,     // qint64, bytes
+        TrafficDownRole,
+        ServiceStateRole,  // int(Configs::ServiceState), service columns only
+    };
 
     enum Column {
         ColType = 0,

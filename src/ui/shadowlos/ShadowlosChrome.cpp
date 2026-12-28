@@ -6,6 +6,8 @@
 #include "include/ui/shadowlos/ShadowlosKillSwitch.hpp"
 #include "include/ui/shadowlos/ShadowlosSupportLogs.hpp"
 #include "include/ui/shadowlos/ShadowlosRouting.hpp"
+#include "include/ui/shadowlos/ShadowlosLook.hpp"
+#include "include/ui/shadowlos/ShadowlosTable.hpp"
 #include "include/global/ShadowlosBootstrap.hpp"
 
 // Brings in ui_mainwindow.h, i.e. the full Ui::MainWindow. Only when MW_INTERFACE is unset,
@@ -23,6 +25,7 @@
 #include "include/ui/utils/DataViewHtmlGenerator.h"
 #include "include/ui/utils/ProfilesTableModel.h"
 #include "include/ui/widget/StartStopButton.hpp"
+#include "3rdparty/qv2ray/v2/ui/LogHighlighter.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractItemModel>
@@ -53,6 +56,8 @@
 #include <QImageReader>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QRadialGradient>
 #include <QTransform>
 #include <QPointer>
 #include <QProgressBar>
@@ -199,16 +204,24 @@ namespace Shadowlos::ChromeImpl {
 
     // ---------------------------------------------------------- power button
 
-    // The design's connect button: a ring and a disc, green while ready to connect and blue
-    // while connected, cross-fading between the two. Takes over StartStopButton's painting
-    // only; state, tooltips and animations stay the base class's.
+    // The status card found a problem (the last connect failed): the power button wears the
+    // library's error ring until the next try.
+    bool &connectProblem() {
+        static bool problem = false;
+        return problem;
+    }
+
+    // The library's PowerButton (drawn there at 136 px): a dark disc with a hairline ring and a
+    // grey glyph while off, an accent ring and a blue face while connected, a red ring after a
+    // failed connect, a comet on the ring while connecting. Takes over StartStopButton's
+    // painting only; state, tooltips and animations stay the base class's.
     class PowerButton final : public StartStopButton {
     public:
         explicit PowerButton(QWidget *parent) : StartStopButton(parent) {
             setAttribute(Qt::WA_Hover, true);
-            setFixedSize(64, 64);
+            setFixedSize(104, 104);
             m_tintAnim = new QVariantAnimation(this);
-            m_tintAnim->setDuration(1000);
+            m_tintAnim->setDuration(600);
             m_tintAnim->setEasingCurve(QEasingCurve::InOutSine);
             QObject::connect(m_tintAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
                 m_tint = v.toReal();
@@ -230,6 +243,7 @@ namespace Shadowlos::ChromeImpl {
         }
 
         void paintEvent(QPaintEvent *) override {
+            namespace L = Shadowlos::Look;
             QPainter p(this);
             p.setRenderHint(QPainter::Antialiasing, true);
 
@@ -238,13 +252,14 @@ namespace Shadowlos::ChromeImpl {
             else if (demoHas("busy")) st = State::Connecting;
             else if (demoHas("off")) st = State::Idle;
             const bool running = st == State::Running;
-            const bool busy = st == State::Connecting || st == State::Disconnecting;
+            const bool connecting = st == State::Connecting;
+            const bool busy = connecting || st == State::Disconnecting;
             const bool disabled = st == State::Disabled;
+            const bool failed = st == State::Idle && connectProblem();
             const bool hovered = underMouse() && isEnabled();
 
-            // 0 = green (ready to connect), 1 = blue (connected). Connecting already heads
-            // for blue and disconnecting for green, so the colour moves with the spinner.
-            const qreal target = running || st == State::Connecting ? 1.0 : 0.0;
+            // 0 = the dark face (off), 1 = the blue one (connected); the two cross-fade.
+            const qreal target = running ? 1.0 : 0.0;
             if (target != m_tintTarget) {
                 const bool first = m_tintTarget < 0;
                 m_tintTarget = target;
@@ -258,14 +273,9 @@ namespace Shadowlos::ChromeImpl {
                 }
             }
             const qreal t = m_tint;
-            const auto mix = [t](quint32 green, quint32 blue) {
-                const QColor a = hex(green), b = hex(blue);
-                return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t,
-                                        a.greenF() + (b.greenF() - a.greenF()) * t,
-                                        a.blueF() + (b.blueF() - a.blueF()) * t);
-            };
 
-            const qreal side = qMin(width(), height()) - 2.0;
+            const qreal side = qMin(width(), height());
+            const qreal k = side / 136.0;
             const QPointF c = QRectF(rect()).center();
             const qreal scale = 1.0 - 0.05 * press();
             p.translate(c);
@@ -273,170 +283,122 @@ namespace Shadowlos::ChromeImpl {
             p.translate(-c);
             p.setOpacity(dim());
 
-            // Ring: 64px in the design, 1.33px accent outline.
+            // The disc under everything.
             const QRectF outer(c.x() - side / 2, c.y() - side / 2, side, side);
-            QLinearGradient ring(outer.topLeft(), outer.bottomLeft());
-            QColor outline;
-            if (disabled) {
-                ring.setColorAt(0, hex(0x121519));
-                ring.setColorAt(1, hex(0x1A1E23));
-                outline = hex(0x2F343D);
-            } else {
-                ring.setColorAt(0, mix(0x2E6B1F, 0x0072CC));
-                ring.setColorAt(1, mix(0x1F4A16, 0x1A374D));
-                outline = hovered ? mix(0xA6E88A, 0x66BBFF) : mix(0x86D75E, 0x33A5FF);
-            }
-            p.setPen(QPen(outline, 1.33));
-            p.setBrush(ring);
-            p.drawEllipse(outer.adjusted(0.67, 0.67, -0.67, -0.67));
-
-            // Disc: 57px in the design.
-            const qreal inset = side * 3.5 / 64.0;
-            const QRectF inner = outer.adjusted(inset, inset, -inset, -inset);
-            QLinearGradient disc(inner.topLeft(), inner.bottomLeft());
-            disc.setColorAt(0, disabled ? hex(0x0A0B0D) : mix(0x86D75E, 0x33A5FF));
-            disc.setColorAt(1, disabled ? hex(0x121519) : mix(0x5DB83A, 0x008FFF));
+            QLinearGradient disc(outer.topLeft(), outer.bottomLeft());
+            disc.setColorAt(0, L::color(L::S2));
+            disc.setColorAt(1, L::color(L::S1));
             p.setPen(Qt::NoPen);
             p.setBrush(disc);
-            p.drawEllipse(inner);
+            p.drawEllipse(outer);
+
+            // The ring on its edge.
+            p.setBrush(Qt::NoBrush);
+            if (failed) {
+                p.setPen(QPen(L::color(L::Red5), qMax(1.5, 2 * k)));
+                p.drawEllipse(c, 67 * k, 67 * k);
+            } else {
+                if (t < 1.0) {
+                    QColor hair(Qt::white);
+                    hair.setAlphaF((hovered && !disabled ? 0.16 : 0.08) * (1.0 - t));
+                    p.setPen(QPen(hair, qMax(1.0, k)));
+                    p.drawEllipse(c, 67.5 * k, 67.5 * k);
+                }
+                if (t > 0.0) {
+                    QLinearGradient ring(outer.topLeft(), outer.bottomLeft());
+                    QColor top = L::color(L::Accent), bottom = L::color(L::Accent);
+                    top.setAlphaF(0.6 * t);
+                    bottom.setAlphaF(0.12 * t);
+                    ring.setColorAt(0, top);
+                    ring.setColorAt(1, bottom);
+                    p.setPen(QPen(QBrush(ring), qMax(1.5, 2 * k)));
+                    p.drawEllipse(c, 67 * k, 67 * k);
+                }
+            }
+
+            // The face, 8 units in.
+            const qreal inset = 8 * k;
+            const QRectF face = outer.adjusted(inset, inset, -inset, -inset);
+            p.setPen(Qt::NoPen);
+            if (t > 0.0) {
+                // The blue face's glow (the library's shadow: 8 down, 20 soft), kept on the disc.
+                p.save();
+                QPainterPath discPath;
+                discPath.addEllipse(outer);
+                p.setClipPath(discPath, Qt::IntersectClip);
+                const qreal radius = face.width() / 2 + 14 * k;
+                QRadialGradient glow(c + QPointF(0, 8 * k), radius);
+                QColor lit = L::color(L::Fill), clear = L::color(L::Fill);
+                lit.setAlphaF(0.35 * t);
+                clear.setAlphaF(0.0);
+                glow.setColorAt(0, lit);
+                glow.setColorAt((face.width() / 2 - 6 * k) / radius, lit);
+                glow.setColorAt(1, clear);
+                p.setBrush(glow);
+                p.drawEllipse(c + QPointF(0, 8 * k), radius, radius);
+                p.restore();
+            }
+            if (connecting) {
+                p.setBrush(L::color(L::S1));
+            } else {
+                QLinearGradient dark(face.topLeft(), face.bottomRight());
+                dark.setColorAt(0, L::color(L::Bg));
+                dark.setColorAt(1, L::color(L::S1));
+                p.setBrush(dark);
+            }
+            p.drawEllipse(face);
+            if (t > 0.0) {
+                QLinearGradient blue(face.topLeft(), face.bottomRight());
+                blue.setColorAt(0, hex(0x80BFFF));
+                blue.setColorAt(1, L::color(L::Fill));
+                p.save();
+                p.setOpacity(p.opacity() * t);
+                p.setBrush(blue);
+                p.drawEllipse(face);
+                p.restore();
+            }
 
             if (busy) {
-                // A comet: a bright head running clockwise and a tail that fades out behind it.
-                constexpr qreal kSpan = 270.0;
+                // A comet on the ring: an accent head running clockwise, its tail fading out behind.
+                constexpr qreal kSpan = 130.0;
                 const qreal head = -spin() - kSpan; // the arc's clockwise end leads
+                const QColor accent = L::color(L::Accent);
+                QColor clear = accent;
+                clear.setAlphaF(0.0);
                 QConicalGradient comet(c, head);
-                QColor tail(Qt::white);
-                tail.setAlphaF(0.0);
-                // Alpha falls off along an ease-out curve, so the tail has no visible edge.
                 for (int i = 0; i <= 8; ++i) {
-                    const qreal k = i / 8.0;
-                    QColor stop(Qt::white);
-                    stop.setAlphaF((1.0 - k) * (1.0 - k));
-                    comet.setColorAt(k * kSpan / 360.0, stop);
+                    const qreal f = i / 8.0;
+                    QColor stop = accent;
+                    stop.setAlphaF(1.0 - f);
+                    comet.setColorAt(f * kSpan / 360.0, stop);
                 }
-                comet.setColorAt(0.97, tail);
-                comet.setColorAt(1.0, Qt::white); // the head's round cap
-                QPen arc(QBrush(comet), qMax(2.0, side * 0.045));
+                comet.setColorAt(0.97, clear);
+                comet.setColorAt(1.0, accent); // the head's round cap
+                QPen arc(QBrush(comet), qMax(1.5, 2 * k));
                 arc.setCapStyle(Qt::RoundCap);
                 p.setPen(arc);
                 p.setBrush(Qt::NoBrush);
-                const qreal a = arc.widthF() / 2 + 0.5;
-                p.drawArc(outer.adjusted(a, a, -a, -a), static_cast<int>(-spin() * 16),
+                p.drawArc(QRectF(c.x() - 67 * k, c.y() - 67 * k, 134 * k, 134 * k), static_cast<int>(-spin() * 16),
                           static_cast<int>(-kSpan * 16));
             }
 
-            const QColor glyph = disabled ? hex(0x4B535D) : QColor(Qt::white);
-
-            // Power symbol, 28px in the design: an open ring with a stroke through the gap.
-            const qreal g = side * 28.0 / 64.0;
-            const qreal r = g * 0.36;
-            QPen pen(glyph, qMax(1.6, g * 0.1));
+            // The library's power glyph (48 of the 136): an open ring and a bar through its gap.
+            const QColor off = L::color(disabled ? L::Disabled : L::T2);
+            const QColor glyph = QColor::fromRgbF(off.redF() + (1.0 - off.redF()) * t, off.greenF() + (1.0 - off.greenF()) * t,
+                                                  off.blueF() + (1.0 - off.blueF()) * t);
+            QPen pen(glyph, 6.4 * k);
             pen.setCapStyle(Qt::RoundCap);
             p.setPen(pen);
             p.setBrush(Qt::NoBrush);
-            p.drawArc(QRectF(c.x() - r, c.y() - r + g * 0.05, 2 * r, 2 * r), (90 + 38) * 16, (360 - 76) * 16);
-            p.drawLine(QPointF(c.x(), c.y() - g * 0.42), QPointF(c.x(), c.y() - g * 0.02));
+            const qreal r = 16.25 * k;
+            p.drawArc(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r), 136 * 16, 268 * 16);
+            p.drawLine(QPointF(c.x(), c.y() - 16.25 * k), QPointF(c.x(), c.y() - 6.2 * k));
         }
 
     private:
         QVariantAnimation *m_tintAnim = nullptr;
         qreal m_tint = 0.0;
         qreal m_tintTarget = -1.0;
-    };
-
-    // --------------------------------------------------------- profile table
-
-    // ProfilesTableModel hands out Qt's stock dark colours for latency; on the design's dark
-    // rows those read poorly, so they are swapped for the design's status colours.
-    QColor designLatencyColor(const QColor &c) {
-        switch (c.rgb() & 0xFFFFFFu) {
-            case 0x008000u: return hex(0x66D68B); // Qt::darkGreen: fast
-            case 0x808000u: return hex(0xF9B61A); // Qt::darkYellow: slow
-            case 0xFF0000u: return hex(0xEC3C45); // Qt::red: very slow
-            case 0x008080u: return hex(0x3399FF); // Qt::darkCyan: connect-only
-            case 0x808080u: return hex(0x687382); // Qt::darkGray: failed
-            default: return {};
-        }
-    }
-
-    bool isRunningRow(const QModelIndex &index) {
-        if (Configs::dataManager == nullptr || !Configs::dataManager->settingsRepo) return false;
-        const int started = Configs::dataManager->settingsRepo->started_id;
-        if (started < 0) return false;
-        const QVariant id = index.data(ProfilesTableModel::ProfileIdRole);
-        return id.isValid() && id.toInt() == started;
-    }
-
-    // Paints the connected profile's row as the design's highlighted row.
-    constexpr int kSimpleFontPx = 17;
-    constexpr int kDenseFontPx = 12; // Продвинутый: stock Throne's dense rows
-    constexpr int kDenseRowPx = 28;
-
-    class RowDelegate final : public QStyledItemDelegate {
-    public:
-        using QStyledItemDelegate::QStyledItemDelegate;
-
-        void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
-            const bool running = Shadowlos::Chrome::ThemeActive() && isRunningRow(index);
-            if (running) painter->fillRect(option.rect, hex(0x0B2A4A));
-            if (!paintKeptColour(painter, option, index)) QStyledItemDelegate::paint(painter, option, index);
-            if (!running) return;
-
-            // After the base paint, which draws the sheet's row separator over the bottom edge.
-            painter->save();
-            painter->setPen(QPen(hex(0x3399FF), 1));
-            const QRect r = option.rect.adjusted(0, 0, -1, -1);
-            painter->drawLine(r.topLeft(), r.topRight());
-            painter->drawLine(r.bottomLeft(), r.bottomRight());
-            if (index.column() == 0) painter->drawLine(r.topLeft(), r.bottomLeft());
-            if (index.model() != nullptr && index.column() == index.model()->columnCount(index.parent()) - 1) {
-                painter->drawLine(r.topRight(), r.bottomRight());
-            }
-            painter->restore();
-        }
-
-    private:
-        // Ivan 2026-11-17: a selected row kept its traffic light and latency colours. The sheet's
-        // ::item:selected colour (white) overrides the model's colour, so these cells draw their
-        // background through the style and their text here, in the cell's own colour.
-        bool paintKeptColour(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const {
-            if (!Shadowlos::Chrome::ThemeActive() || !(option.state & QStyle::State_Selected)) return false;
-            const int col = index.column();
-            if (col != ProfilesTableModel::ColTestResult &&
-                (col < ProfilesTableModel::ColServiceFirst || col > ProfilesTableModel::ColServiceLast))
-                return false;
-            if (!index.data(Qt::ForegroundRole).isValid()) return false;
-            QStyleOptionViewItem opt(option);
-            initStyleOption(&opt, index);
-            const QString text = opt.text;
-            opt.text.clear();
-            const QWidget *widget = option.widget;
-            QStyle *style = widget != nullptr ? widget->style() : QApplication::style();
-            style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
-            // The same inset the style gives item text (QCommonStyle's viewItemDrawText).
-            const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, widget) + 1;
-            const QRect textRect =
-                style->subElementRect(QStyle::SE_ItemViewItemText, &opt, widget).adjusted(margin, 0, -margin, 0);
-            painter->save();
-            painter->setFont(opt.font);
-            painter->setPen(opt.palette.color(QPalette::Text));
-            painter->drawText(textRect, int(opt.displayAlignment), QFontMetrics(opt.font).elidedText(text, opt.textElideMode, textRect.width()));
-            painter->restore();
-            return true;
-        }
-
-    protected:
-        void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override {
-            QStyledItemDelegate::initStyleOption(option, index);
-            // The simple view's bigger rows. Set here, not in the sheet: a re-polish does not
-            // re-apply a sheet font to a view that is already shown.
-            if (parent() != nullptr) option->font.setPixelSize(parent()->property("slSimple").toBool() ? kSimpleFontPx : kDenseFontPx);
-            if (!Shadowlos::Chrome::ThemeActive()) return;
-            const QVariant foreground = index.data(Qt::ForegroundRole);
-            if (!foreground.isValid()) return;
-            const QColor mapped = designLatencyColor(foreground.value<QColor>());
-            if (mapped.isValid()) option->palette.setBrush(QPalette::Text, mapped);
-        }
     };
 
     // --------------------------------------------------------------- toggles
@@ -474,9 +436,9 @@ namespace Shadowlos::ChromeImpl {
     };
 
     // A toggle name with a bracketed part: Продвинутый shows it as a smaller grey second line
-    // (rich text, so its size is set here, bigger when wide); Обычный shows the name alone on
-    // one line and moves the bracketed part into the tooltip (property slCompact).
-    void setToggleText(QLabel *label, bool wide) {
+    // (rich text, so its size is set here; without the brackets, a capital first); Обычный shows
+    // the name alone on one line and moves the bracketed part into the tooltip (slCompact).
+    void setToggleText(QLabel *label) {
         const QString sub = label->property("slSub").toString();
         if (sub.isEmpty()) return;
         const QString main = label->property("slMain").toString();
@@ -487,9 +449,10 @@ namespace Shadowlos::ChromeImpl {
             label->setToolTip(tip.isEmpty() || tip == line ? line : line + QLatin1Char('\n') + tip);
             return;
         }
-        label->setText(QStringLiteral("%1<br><span style=\"color:#8792A1; font-size:%3px; font-weight:400\">%2</span>")
-                           .arg(main.toHtmlEscaped(), sub.toHtmlEscaped())
-                           .arg(wide ? 13 : 11));
+        QString second = sub.startsWith(QLatin1Char('(')) && sub.endsWith(QLatin1Char(')')) ? sub.mid(1, sub.size() - 2) : sub;
+        if (!second.isEmpty()) second[0] = second.at(0).toUpper();
+        label->setText(QStringLiteral("%1<br><span style=\"color:#8792A1; font-size:12px; font-weight:400\">%2</span>")
+                           .arg(main.toHtmlEscaped(), second.toHtmlEscaped()));
         label->setToolTip(tip);
     }
 
@@ -499,7 +462,7 @@ namespace Shadowlos::ChromeImpl {
         row->setMinimumWidth(180);
         auto *layout = new QHBoxLayout(row);
         layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(12);
+        layout->setSpacing(20);
 
         // A long name puts its bracketed part on a second, smaller grey line:
         // "Только браузеры" over "(системный прокси)", so the card stays narrow.
@@ -512,7 +475,7 @@ namespace Shadowlos::ChromeImpl {
             label->setTextFormat(Qt::RichText);
             label->setProperty("slMain", text.left(bracket));
             label->setProperty("slSub", text.mid(bracket + 1));
-            setToggleText(label, false);
+            setToggleText(label);
         } else {
             label->setText(text);
         }
@@ -544,31 +507,55 @@ namespace Shadowlos::ChromeImpl {
         return card;
     }
 
-    // Icon-only width of a pill: 8px padding, 24px icon, 12px padding.
+    // A quick action as an icon alone: a 44 px circle.
     constexpr int kCompactPillWidth = 44;
-    // The power card: the 64px button (96px in Минимальный) centred, with its margins.
-    constexpr int kPowerCardWidth = 112;
+    constexpr int kPillHeight = 44;
+    // The power card: the 104 px button (112 px in Минимальный) centred in it.
+    constexpr int kPowerCardWidth = 136;
     constexpr int kPowerCardWidthMini = 144;
+    // The top row: as tall as the power card; taller for Продвинутый's three two-line toggles.
+    constexpr int kTopRowHeight = 136;
+    constexpr int kTopRowHeightTall = 148;
 
-    void stylePill(QToolButton *button, const char *iconName) {
+    // The pills' glyphs stand on a canvas wider than themselves (Look::icon): the style centres
+    // a tool button's icon in a box 4 px wider than it and starts the text there, 2 px after
+    // the icon; the design wants 8 px (6 on the little pills).
+    constexpr int kPillGlyph = 20, kPillGlyphPad = 6;
+    constexpr int kLittleGlyph = 16, kLittleGlyphPad = 4;
+
+    // little: the 32 px pills of the menu bar and the log's corner (16 px glyph); else a quick
+    // action (20 px glyph, 44 px high).
+    void stylePill(QToolButton *button, const char *iconName, bool little = false) {
+        const int glyph = little ? kLittleGlyph : kPillGlyph;
+        const int pad = little ? kLittleGlyphPad : kPillGlyphPad;
         button->setStyleSheet(QString()); // drops the .ui's per-button sheet
         button->setProperty("slRole", "pill");
-        button->setIcon(icon(iconName));
-        button->setIconSize(QSize(24, 24));
-        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setProperty("slSmall", little);
+        if (iconName != nullptr) button->setIcon(Shadowlos::Look::icon(iconName, glyph, pad));
+        button->setIconSize(QSize(glyph + pad, glyph));
+        // A quick action starts as its icon alone: the window's first size is checked against
+        // the row as it stands, and the labelled row is wider than a small window. WideWatch
+        // gives the labels once the window turns out wide enough.
+        button->setToolButtonStyle(little ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
         button->setCursor(Qt::PointingHandCursor);
-        // May be squeezed to its icon; CompactPills then drops the label.
-        button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        button->setMinimumWidth(kCompactPillWidth);
+        if (little) {
+            button->setFixedHeight(32);
+            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        } else {
+            // May be squeezed to its icon; WideWatch then drops the label.
+            button->setFixedHeight(kPillHeight);
+            button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+            button->setMinimumWidth(kCompactPillWidth);
+        }
         if (button->toolTip().isEmpty()) button->setToolTip(button->text());
         repolish(button);
     }
 
-    QToolButton *makePill(QWidget *parent, const char *name, const QString &text, const char *iconName) {
+    QToolButton *makePill(QWidget *parent, const char *name, const QString &text, const char *iconName, bool little = false) {
         auto *button = new QToolButton(parent);
         button->setObjectName(QLatin1String(name));
         button->setText(text);
-        stylePill(button, iconName);
+        stylePill(button, iconName, little);
         return button;
     }
 
@@ -697,6 +684,7 @@ namespace Shadowlos::ChromeImpl {
             if (text == m_full) return;
             m_full = text;
             setToolTip(fontMetrics().horizontalAdvance(text) > width() ? text : QString());
+            fit();
             updateGeometry();
             elide();
         }
@@ -710,8 +698,17 @@ namespace Shadowlos::ChromeImpl {
             ensurePolished();
             // The floor alone, not the text shown: the window's minimum is set once per view,
             // so it must not depend on what the card happens to say.
-            const int floor = m_floor.isEmpty() ? 0 : fontMetrics().horizontalAdvance(m_floor) + 4;
+            const int floor = m_floor.isEmpty() || m_snug ? 0 : fontMetrics().horizontalAdvance(m_floor) + 4;
             return {floor, fontMetrics().height() + 2};
+        }
+
+        // Snug: never wider than its text and free to shrink to nothing, for a label that has
+        // neighbours on its line (the connected server's name before its latency).
+        void setSnug(bool snug) {
+            if (snug == m_snug) return;
+            m_snug = snug;
+            fit();
+            updateGeometry();
         }
 
     protected:
@@ -723,6 +720,7 @@ namespace Shadowlos::ChromeImpl {
         void changeEvent(QEvent *event) override {
             QLabel::changeEvent(event);
             if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+                fit();
                 updateGeometry();
                 elide();
             }
@@ -735,8 +733,14 @@ namespace Shadowlos::ChromeImpl {
             setToolTip(shown != m_full ? m_full : QString());
         }
 
+        void fit() {
+            ensurePolished();
+            setMaximumWidth(m_snug ? fontMetrics().horizontalAdvance(m_full) + 1 : QWIDGETSIZE_MAX);
+        }
+
         QString m_full;
         QString m_floor;
+        bool m_snug = false;
     };
 
     // The status card's problem line: never cut with «…». A short form fits one line; a longer
@@ -1042,8 +1046,9 @@ namespace Shadowlos::ChromeImpl {
             setObjectName(QStringLiteral("slStatusPanel"));
             setFrameShape(QFrame::NoFrame);
             auto *row = new QHBoxLayout(this);
-            row->setContentsMargins(20, 12, 12, 12);
+            row->setContentsMargins(28, 0, 16, 0);
             row->setSpacing(16);
+            m_row = row;
 
             auto *text = new QVBoxLayout();
             text->setSpacing(4);
@@ -1054,11 +1059,45 @@ namespace Shadowlos::ChromeImpl {
             titleRow->addWidget(m_title, 1);
             m_titleRow = titleRow;
             text->addLayout(titleRow);
+            // The line under the title. While connected: the server's flag, its name and its
+            // latency.
+            // 8 px after the flag and before the latency: 6 px here, 2 px in the flag's box, and
+            // about as much around the name's text.
+            auto *detailRow = new QHBoxLayout();
+            detailRow->setSpacing(6);
+            m_flag = new QLabel(this);
+            m_flag->setFixedSize(22, 20);
+            m_flag->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            m_flag->hide();
+            detailRow->addWidget(m_flag);
             m_detail = new ElideLabel(this, "statusDetail", translate("Add a config or select one server"));
-            text->addWidget(m_detail);
-            m_extra = new WrapLabel(this, "statusDetail");
+            detailRow->addWidget(m_detail);
+            m_ping = new QLabel(this);
+            m_ping->setProperty("slRole", "statusDetail");
+            m_ping->hide();
+            detailRow->addWidget(m_ping);
+            detailRow->addStretch(1);
+            text->addLayout(detailRow);
+            // The problem line: the library's warning sign, then the sentence.
+            auto *extraRow = new QHBoxLayout();
+            extraRow->setSpacing(6);
+            m_warn = new QLabel(this);
+            m_warn->setFixedSize(16, 18);
+            m_warn->setAlignment(Qt::AlignCenter);
+            {
+                const qreal ratio = qMax<qreal>(2.0, devicePixelRatioF());
+                const int side = qRound(16 * ratio);
+                QPixmap sign = QPixmap(QStringLiteral(":/shadowlos/icons/warning@2x.png"))
+                                   .scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                sign.setDevicePixelRatio(ratio);
+                m_warn->setPixmap(sign);
+            }
+            m_warn->hide();
+            extraRow->addWidget(m_warn, 0, Qt::AlignTop);
+            m_extra = new WrapLabel(this, "statusError");
             m_extra->hide();
-            text->addWidget(m_extra);
+            extraRow->addWidget(m_extra, 1);
+            text->addLayout(extraRow);
             m_action = new QLabel(this);
             m_action->setProperty("slRole", "statusAction");
             m_action->setTextFormat(Qt::RichText);
@@ -1073,11 +1112,18 @@ namespace Shadowlos::ChromeImpl {
             m_progress->setObjectName(QStringLiteral("slStatusProgress"));
             m_progress->setTextVisible(false);
             m_progress->setRange(0, 1000);
-            m_progress->setFixedHeight(4);
+            m_progress->setFixedHeight(10);
+            m_progress->setMaximumWidth(360);
             m_progress->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
             m_progress->hide();
-            text->addSpacing(2);
-            text->addWidget(m_progress);
+            // As wide as the text column, but never past 360 px; the rest stays empty.
+            auto *progressRow = new QHBoxLayout();
+            progressRow->setSpacing(0);
+            progressRow->addWidget(m_progress, 100);
+            progressRow->addStretch(1);
+            m_progressGap = new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Fixed);
+            text->addItem(m_progressGap);
+            text->addLayout(progressRow);
             text->addStretch(1);
             row->addLayout(text, 1);
 
@@ -1103,8 +1149,13 @@ namespace Shadowlos::ChromeImpl {
             if (QWidget *top = parent->window()) top->installEventFilter(this);
         }
 
-        // The connect stopwatch (the corner label) at the title row's right end.
-        void setStopwatch(QLabel *stopwatch) { m_titleRow->addWidget(stopwatch, 0, Qt::AlignVCenter); }
+        // The connect stopwatch (the corner label) at the title row's right end, on the title's
+        // baseline.
+        void setStopwatch(QLabel *stopwatch) {
+            m_stopwatch = stopwatch;
+            m_titleRow->addWidget(stopwatch, 0, Qt::AlignBottom);
+            alignStopwatch();
+        }
 
         bool wide() const { return m_wide; }
 
@@ -1135,6 +1186,7 @@ namespace Shadowlos::ChromeImpl {
         void setMinimal(bool minimal) {
             m_minimal = minimal;
             setProperty("slMini", minimal);
+            m_row->setContentsMargins(minimal ? 24 : 28, 0, 16, 0);
             for (QWidget *w : {static_cast<QWidget *>(this), static_cast<QWidget *>(m_title), static_cast<QWidget *>(m_detail),
                                static_cast<QWidget *>(m_extra)}) {
                 repolish(w);
@@ -1158,6 +1210,10 @@ namespace Shadowlos::ChromeImpl {
             bool problem = false;
             qint64 done = 0, total = 0;
 
+            // While connected: the server's country and its latency, shown beside the name.
+            QString flagIso, ping;
+            bool connected = false;
+
             std::shared_ptr<Configs::Profile> profile;
             if (st == StartStopButton::State::Running && settings->started_id >= 0)
                 profile = Configs::dataManager->profilesRepo->GetProfile(settings->started_id);
@@ -1180,10 +1236,13 @@ namespace Shadowlos::ChromeImpl {
                     break;
                 case StartStopButton::State::Running: {
                     title = translate("Connected");
-                    QStringList parts;
-                    if (profile && profile->outbound) parts << profile->outbound->DisplayName();
-                    if (profile && profile->latency > 0) parts << translate("%1 ms").arg(profile->latency);
-                    detail = parts.join(QStringLiteral(" · "));
+                    connected = true;
+                    if (profile && profile->outbound) {
+                        detail = profile->outbound->DisplayName();
+                        flagIso = Shadowlos::Look::takeFlag(&detail);
+                        if (flagIso.isEmpty()) flagIso = profile->test_country;
+                    }
+                    if (profile && profile->latency > 0) ping = translate("%1 ms").arg(profile->latency);
                     break;
                 }
                 default:
@@ -1199,6 +1258,8 @@ namespace Shadowlos::ChromeImpl {
                 // Connecting and connected keep their title; the test is the detail.
                 if (st != StartStopButton::State::Connecting && st != StartStopButton::State::Running) title = p.title;
                 detail = p.detail;
+                flagIso.clear();
+                ping.clear();
                 done = p.done;
                 total = p.total;
                 // A test or a subscription update: the card shows only that, not the last failure.
@@ -1231,11 +1292,16 @@ namespace Shadowlos::ChromeImpl {
             if (st == StartStopButton::State::Running && isCurrentTest(running)) {
                 static const QRegularExpression ms(QStringLiteral("(\\d+) ms$"));
                 detail = QString(running).replace(ms, translate("%1 ms").arg(QStringLiteral("\\1")));
+                flagIso.clear();
+                ping.clear();
             }
             // Select mode (pick a profile for a chain): upstream's prompt, as it was.
             if (running.endsWith(QStringLiteral(" *"))) {
                 title = running;
                 detail = m_ui->label_running->toolTip();
+                flagIso.clear();
+                ping.clear();
+                connected = false;
             }
             const auto cursor = st == StartStopButton::State::Running ? Qt::PointingHandCursor : Qt::ArrowCursor;
             if (m_title->cursor().shape() != cursor) {
@@ -1246,19 +1312,25 @@ namespace Shadowlos::ChromeImpl {
             bool restart = p.restart;
             if (demoHas("on")) {
                 title = translate("Connected");
-                detail = QStringLiteral("Германия #2 · ") + translate("%1 ms").arg(48);
+                connected = true;
+                detail = QStringLiteral("Нидерланды 1.1");
+                flagIso = QStringLiteral("nl");
+                ping = translate("%1 ms").arg(84);
                 extra.clear();
                 total = 0;
                 restart = false;
                 problem = false;
                 const Corner &c = corner();
                 if (c.stopwatch) {
-                    c.stopwatch->setText(Shadowlos::Chrome::StopwatchText(72 * 60 + 5));
+                    c.stopwatch->setText(Shadowlos::Chrome::StopwatchText(6));
                     c.stopwatch->setVisible(true);
                 }
             } else if (demoHas("busy")) {
                 title = translate("Connecting");
+                connected = false;
                 detail = translate("Checking servers: %1").arg(ofText(19, 22));
+                flagIso.clear();
+                ping.clear();
                 extra.clear();
                 done = 19;
                 total = 22;
@@ -1266,7 +1338,10 @@ namespace Shadowlos::ChromeImpl {
                 problem = false;
             } else if (demoHas("off")) {
                 title = translate("Disconnected");
+                connected = false;
                 detail = translate("Press the button to connect");
+                flagIso.clear();
+                ping.clear();
                 extra.clear();
                 total = 0;
                 restart = false;
@@ -1274,14 +1349,38 @@ namespace Shadowlos::ChromeImpl {
             }
 
             m_title->setFullText(title);
+            alignStopwatch();
+            if (m_title->property("slOn").toBool() != connected) {
+                m_title->setProperty("slOn", connected);
+                repolish(m_title);
+            }
+            // The server's name is the line's main word: lighter than the other details.
+            const bool named = connected && !detail.isEmpty();
+            if (m_detail->property("slName").toBool() != named) {
+                m_detail->setProperty("slName", named);
+                repolish(m_detail);
+            }
+            m_detail->setSnug(named);
             m_detail->setFullText(detail);
             m_detail->setVisible(!detail.isEmpty());
+            if (flagIso != m_flagIso) {
+                m_flagIso = flagIso;
+                m_flag->setPixmap(Shadowlos::Look::flag(flagIso, 20, qMax<qreal>(2.0, devicePixelRatioF())));
+            }
+            m_flag->setVisible(named && !m_flag->pixmap().isNull());
+            const QString pingText = ping.isEmpty() ? QString() : QStringLiteral("· ") + ping;
+            if (m_ping->text() != pingText) m_ping->setText(pingText);
+            m_ping->setVisible(named && !pingText.isEmpty());
             m_extra->setFullText(extra, extraTip);
-            m_extra->setVisible(!extra.isEmpty() && !m_minimal);
+            const bool extraShown = !extra.isEmpty() && !m_minimal;
+            m_extra->setVisible(extraShown);
+            m_warn->setVisible(extraShown);
             m_problem = problem;
-            if (m_extra->property("slError").toBool() != problem) {
-                m_extra->setProperty("slError", problem);
-                repolish(m_extra);
+            // The power button wears the error ring while the last connect's failure is shown.
+            const bool failed = problem && st == StartStopButton::State::Idle;
+            if (connectProblem() != failed) {
+                connectProblem() = failed;
+                power->update();
             }
 
             if (restart) {
@@ -1296,6 +1395,12 @@ namespace Shadowlos::ChromeImpl {
             }
             m_action->setVisible(restart);
 
+            // 6 px between the text and the bar (the column's own gap is 4).
+            const int gap = total == 0 ? 0 : 2;
+            if (m_progressGap->sizeHint().height() != gap) {
+                m_progressGap->changeSize(0, gap, QSizePolicy::Minimum, QSizePolicy::Fixed);
+                m_progressGap->invalidate();
+            }
             if (total == 0) {
                 m_progress->hide();
             } else {
@@ -1355,18 +1460,37 @@ namespace Shadowlos::ChromeImpl {
         }
 
         void applySizes() {
-            // The deer fills the card's height: the top row is as tall as its tallest card
-            // (quick actions, or Продвинутый's toggles), the card's margins are 12px.
-            const int side = m_minimal ? 112 : m_wide ? 104 : m_tall ? 100 : 88;
-            m_mascot->setSide(side);
+            // The deer stands 16 px inside the card: 104 px in the 136 px row, 112 px in
+            // Продвинутый's taller one (three two-line toggles).
+            m_mascot->setSide(m_tall ? 112 : 104);
             m_title->setMinimumWidth(0);
+            alignStopwatch();
+        }
+
+        // The stopwatch's smaller text on the baseline of the title's: both stand on the row's
+        // bottom, the stopwatch lifted by the difference of the two descents (the title's label
+        // is 2 px taller than its font, the text in its middle).
+        void alignStopwatch() {
+            if (m_stopwatch.isNull()) return;
+            m_title->ensurePolished();
+            m_stopwatch->ensurePolished();
+            const int lift = m_title->fontMetrics().descent() + 1 - m_stopwatch->fontMetrics().descent();
+            const QMargins margins(0, 0, 0, qMax(0, lift));
+            if (m_stopwatch->contentsMargins() != margins) m_stopwatch->setContentsMargins(margins);
         }
 
         Ui::MainWindow *m_ui;
+        QHBoxLayout *m_row = nullptr;
         QHBoxLayout *m_titleRow = nullptr;
         ElideLabel *m_title = nullptr;
+        QLabel *m_flag = nullptr;
+        QString m_flagIso;
         ElideLabel *m_detail = nullptr;
+        QLabel *m_ping = nullptr;
+        QPointer<QLabel> m_stopwatch;
+        QLabel *m_warn = nullptr;
         WrapLabel *m_extra = nullptr;
+        QSpacerItem *m_progressGap = nullptr;
         QLabel *m_action = nullptr;
         QProgressBar *m_progress = nullptr;
         Mascot *m_mascot = nullptr;
@@ -1413,9 +1537,12 @@ namespace Shadowlos::ChromeImpl {
             setObjectName(QStringLiteral("slViewItem"));
             setAttribute(Qt::WA_Hover, true);
             setCursor(Qt::PointingHandCursor);
+            // The list is 248 px wide: 1 px of border, 5 of padding and 1 of margin on each side.
+            setMinimumWidth(248 - 2 * 7);
             auto *layout = new QVBoxLayout(this);
-            layout->setContentsMargins(12, 6, 24, 6);
-            layout->setSpacing(1);
+            // 16 px check at the right of the current one, 12 px from the edge and the text.
+            layout->setContentsMargins(13, 9, 41, 9);
+            layout->setSpacing(0);
             auto *name = new QLabel(viewName(view), this);
             name->setProperty("slRole", "viewItemName");
             auto *line = new QLabel(viewLine(view), this);
@@ -1438,6 +1565,14 @@ namespace Shadowlos::ChromeImpl {
         }
 
     protected:
+        void paintEvent(QPaintEvent *event) override {
+            QFrame::paintEvent(event);
+            if (!property("slCurrent").toBool()) return;
+            QPainter p(this);
+            Shadowlos::Look::drawCheck(&p, QRectF(width() - 12 - 16, (height() - 16) / 2.0, 16, 16), 16,
+                                       Shadowlos::Look::color(Shadowlos::Look::Accent));
+        }
+
         void mouseReleaseEvent(QMouseEvent *event) override {
             if (event->button() == Qt::LeftButton && rect().contains(event->position().toPoint())) choose();
             QFrame::mouseReleaseEvent(event);
@@ -1477,6 +1612,8 @@ namespace Shadowlos::ChromeImpl {
         QList<QPointer<ViewItem>> items;
         QList<QPointer<QToolButton>> pills;
         QList<QPointer<QLabel>> toggleLabels;
+        QList<QPointer<QWidget>> toggleRows;
+        QPointer<QVBoxLayout> togglesLayout;
         QSize designMin;
         bool applied = false;
         View view = View::Normal;
@@ -1487,7 +1624,53 @@ namespace Shadowlos::ChromeImpl {
         return s;
     }
 
-    // Минимальный's view line: the three names, the current one highlighted; a click on a name
+    // A view's name in Минимальный's line, the library's small text tab: grey, the current one
+    // light over a 2 px accent line as wide as the word. Painted here while the theme is on (a
+    // tool button's own width is wider than its text); another theme gets the stock button.
+    class ViewWord final : public QToolButton {
+    public:
+        explicit ViewWord(QWidget *parent) : QToolButton(parent) {
+            setAttribute(Qt::WA_Hover, true);
+            setAutoRaise(true);
+            setCursor(Qt::PointingHandCursor);
+            setToolButtonStyle(Qt::ToolButtonTextOnly);
+            setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        }
+
+        QSize sizeHint() const override {
+            if (!Shadowlos::Chrome::ThemeActive()) return QToolButton::sizeHint();
+            const QFontMetrics fm(Shadowlos::Look::font(13, 500));
+            return {fm.horizontalAdvance(text()), kTop + kLine + kGap + kMark + kBottom};
+        }
+
+        QSize minimumSizeHint() const override { return sizeHint(); }
+
+    protected:
+        void paintEvent(QPaintEvent *event) override {
+            if (!Shadowlos::Chrome::ThemeActive()) {
+                QToolButton::paintEvent(event);
+                return;
+            }
+            namespace L = Shadowlos::Look;
+            const bool current = property("slCurrent").toBool();
+            QPainter p(this);
+            p.setFont(L::font(13, 500));
+            p.setPen(L::color(current || underMouse() ? L::T1 : L::T2));
+            p.drawText(QRect(0, kTop, width(), kLine), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text());
+            if (current) {
+                p.setRenderHint(QPainter::Antialiasing, true);
+                p.setPen(Qt::NoPen);
+                p.setBrush(L::color(L::Accent));
+                p.drawRoundedRect(QRectF(0, kTop + kLine + kGap, width(), kMark), 1, 1);
+            }
+        }
+
+    private:
+        // 4 px, the 18 px line, 4 px, the 2 px mark, 3 px.
+        static constexpr int kTop = 4, kLine = 18, kGap = 4, kMark = 2, kBottom = 3;
+    };
+
+    // Минимальный's view line: the three names, the current one marked; a click on a name
     // switches at once (no list).
     QWidget *makeViewLine(QWidget *parent, std::function<void(View)> pick) {
         Shell &s = shell();
@@ -1496,28 +1679,18 @@ namespace Shadowlos::ChromeImpl {
         line->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         auto *layout = new QHBoxLayout(line);
         layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(6);
+        layout->setSpacing(16);
         layout->addStretch(1);
         auto *title = new QLabel(translate("View: %1").arg(QString()).trimmed(), line);
         title->setProperty("slRole", "viewLineText");
         layout->addWidget(title);
-        bool first = true;
         for (View v : {View::Minimal, View::Normal, View::Advanced}) {
-            if (!first) {
-                auto *dot = new QLabel(QStringLiteral("·"), line);
-                dot->setProperty("slRole", "viewLineText");
-                layout->addWidget(dot);
-            }
-            first = false;
-            auto *word = new QToolButton(line);
+            auto *word = new ViewWord(line);
             word->setObjectName(QStringLiteral("slViewWord%1").arg(static_cast<int>(v)));
             word->setProperty("slRole", "viewWord");
             word->setText(viewName(v));
             word->setToolTip(viewLine(v));
             word->setAccessibleName(viewName(v));
-            word->setAutoRaise(true);
-            word->setCursor(Qt::PointingHandCursor);
-            word->setToolButtonStyle(Qt::ToolButtonTextOnly);
             // Later: the window resizes under the word that was pressed.
             QObject::connect(word, &QToolButton::clicked, line, [pick, v] {
                 QTimer::singleShot(0, qApp, [pick, v] { pick(v); });
@@ -1537,7 +1710,7 @@ namespace Shadowlos::ChromeImpl {
     public:
         explicit QuietSwitch(QWidget *parent) : QAbstractButton(parent) {
             setCursor(Qt::PointingHandCursor);
-            setFixedSize(32, 18);
+            setFixedSize(36, 20);
             setFocusPolicy(Qt::TabFocus);
         }
 
@@ -1548,20 +1721,23 @@ namespace Shadowlos::ChromeImpl {
             update();
         }
 
-        QSize sizeHint() const override { return {32, 18}; }
+        QSize sizeHint() const override { return {36, 20}; }
 
     protected:
+        // The library's small Switch: 36x20, a 16 px white knob, blue when on.
         void paintEvent(QPaintEvent *) override {
+            namespace L = Shadowlos::Look;
             QPainter p(this);
             p.setRenderHint(QPainter::Antialiasing, true);
-            const QRectF track = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-            const bool hover = underMouse();
+            const QRectF track(rect());
+            QColor fill = L::color(m_on ? L::Fill : L::T3);
+            if (underMouse()) fill = fill.lighter(112);
             p.setPen(Qt::NoPen);
-            p.setBrush(m_on ? hex(hover ? 0x3B7FC4 : 0x336FAD) : hex(hover ? 0x394046 : 0x2E3438));
+            p.setBrush(fill);
             p.drawRoundedRect(track, track.height() / 2, track.height() / 2);
             const qreal d = track.height() - 4;
             const qreal x = m_on ? track.right() - 2 - d : track.left() + 2;
-            p.setBrush(m_on ? QColor(Qt::white) : hex(0xC5CBD3));
+            p.setBrush(QColor(Qt::white));
             p.drawEllipse(QRectF(x, track.top() + 2, d, d));
         }
 
@@ -1608,14 +1784,99 @@ namespace Shadowlos::ChromeImpl {
     }
 
 
+    // «Вид: Обычный» in the menu bar, a pill: the word «Вид:» grey, the view's name light, the
+    // library's chevron after it. Painted here (two colours in one button) while the theme is
+    // on; another theme gets the stock button.
+    class ViewPill final : public QToolButton {
+    public:
+        explicit ViewPill(QWidget *parent) : QToolButton(parent) {
+            setAttribute(Qt::WA_Hover, true);
+            setToolButtonStyle(Qt::ToolButtonTextOnly);
+            setCursor(Qt::PointingHandCursor);
+            setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+            QObject::connect(this, &QToolButton::clicked, this, [this] { openList(); });
+        }
+
+        // The list is opened here, not by the tool button (setMenu): its right edge on the
+        // pill's, 6 px under it, as designed; the stock popup hangs from the left edge.
+        void setList(QMenu *list) {
+            m_list = list;
+            QObject::connect(list, &QMenu::aboutToShow, this, [this] { update(); });
+            QObject::connect(list, &QMenu::aboutToHide, this, [this] {
+                m_closed.start();
+                update();
+            });
+        }
+
+        QMenu *list() const { return m_list; }
+
+        QPoint listPlace() const {
+            return mapToGlobal(QPoint(width() - (m_list.isNull() ? 0 : m_list->sizeHint().width()), height() + 6));
+        }
+
+        void openList() {
+            if (m_list.isNull() || m_list->isVisible()) return;
+            // The press that closed the open list reaches the pill too: it must not reopen it.
+            if (m_closed.isValid() && m_closed.elapsed() < 250) return;
+            m_list->popup(listPlace());
+        }
+
+        void setView(const QString &name) {
+            m_label = translate("View: %1").arg(QString()).trimmed();
+            m_name = name;
+            setText(translate("View: %1").arg(name));
+            updateGeometry();
+            update();
+        }
+
+        QSize sizeHint() const override {
+            if (!Shadowlos::Chrome::ThemeActive()) return QToolButton::sizeHint();
+            const QFontMetrics fm(Shadowlos::Look::font(13, 500));
+            return {kLeft + fm.horizontalAdvance(m_label) + kGap + fm.horizontalAdvance(m_name) + kGap + kChevron + kRight, 32};
+        }
+
+        QSize minimumSizeHint() const override { return sizeHint(); }
+
+    protected:
+        void paintEvent(QPaintEvent *event) override {
+            if (!Shadowlos::Chrome::ThemeActive()) {
+                QToolButton::paintEvent(event);
+                return;
+            }
+            namespace L = Shadowlos::Look;
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            const bool open = isDown() || (!m_list.isNull() && m_list->isVisible());
+            p.setPen(Qt::NoPen);
+            p.setBrush(L::color(open || underMouse() ? L::S3 : L::S2));
+            p.drawRoundedRect(QRectF(rect()), height() / 2.0, height() / 2.0);
+
+            const QFont font = L::font(13, 500);
+            const QFontMetrics fm(font);
+            p.setFont(font);
+            int x = kLeft;
+            const QRect line(0, 0, width(), height());
+            p.setPen(L::color(L::T2));
+            p.drawText(line.adjusted(x, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, m_label);
+            x += fm.horizontalAdvance(m_label) + kGap;
+            p.setPen(L::color(L::T1));
+            p.drawText(line.adjusted(x, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, m_name);
+            x += fm.horizontalAdvance(m_name) + kGap;
+            ChromeImpl::icon("chevron-down").paint(&p, QRect(x, (height() - kChevron) / 2, kChevron, kChevron));
+        }
+
+    private:
+        static constexpr int kLeft = 14, kRight = 10, kGap = 6, kChevron = 14;
+        QString m_label, m_name;
+        QPointer<QMenu> m_list;
+        QElapsedTimer m_closed;
+    };
+
     QToolButton *makeViewButton(QWidget *parent, const char *name, QMenu *menu) {
-        auto *button = new QToolButton(parent);
+        auto *button = new ViewPill(parent);
         button->setObjectName(QLatin1String(name));
-        button->setProperty("slRole", "menu");
-        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        button->setPopupMode(QToolButton::InstantPopup);
-        button->setCursor(Qt::PointingHandCursor);
-        button->setMenu(menu);
+        button->setProperty("slRole", "viewPill");
+        button->setList(menu);
         repolish(button);
         return button;
     }
@@ -1624,8 +1885,8 @@ namespace Shadowlos::ChromeImpl {
 
     // The quick actions are icons only (the name and what they do stay in the tooltip) unless
     // the window is really wide (from about 1500 logical px and only when the labelled row fits);
-    // then they get their labels, the top row's text grows and so does the deer. Going back
-    // waits 16 px below where it switched (no flapping at the edge).
+    // then they get their labels. Going back waits 16 px below where it switched (no flapping
+    // at the edge).
     //
     // Labels and wide fonts never set the window's minimum width: the minimum is measured only
     // in the narrow layout and kept while wide, so a wide window still shrinks back to the same
@@ -1655,17 +1916,19 @@ namespace Shadowlos::ChromeImpl {
                 for (const auto &pill : s.pills) {
                     if (!pill.isNull()) labelled = std::max(labelled, wideLabelledWidth(pill.data()));
                 }
-                int needed = kRowGaps + kActionsFrame + 2 * labelled + kStatusWideMin;
+                int needed = kRowGaps + kActionsFrame + 2 * labelled + std::max(kStatusWideMin, s.status->minimumSizeHint().width());
                 for (QWidget *card : {s.powerCard.data(), s.modesCard.data()}) {
-                    // The toggle names grow from 12 to 15 px.
-                    if (card != nullptr && !card->isHidden()) needed += card->sizeHint().width() * 5 / 4;
+                    // The power card's width is fixed, wider than its button's hint.
+                    if (card != nullptr && !card->isHidden())
+                        needed += card->sizeHint().expandedTo(card->minimumSize()).boundedTo(card->maximumSize()).width();
                 }
                 m_needed = std::max(needed, kReallyWide);
             } else {
                 // While wide, what the wide cards really ask for; kept until the view changes.
-                int needed = kRowGaps + kStatusWideMin;
+                int needed = kRowGaps + std::max(kStatusWideMin, s.status->minimumSizeHint().width());
                 for (QWidget *card : {s.powerCard.data(), s.actionsCard.data(), s.modesCard.data()}) {
-                    if (card != nullptr && !card->isHidden()) needed += card->sizeHint().width();
+                    if (card != nullptr && !card->isHidden())
+                        needed += card->sizeHint().expandedTo(card->minimumSize()).boundedTo(card->maximumSize()).width();
                 }
                 m_neededWide = std::max(m_neededWide, needed);
             }
@@ -1731,17 +1994,23 @@ namespace Shadowlos::ChromeImpl {
                 for (const auto &pill : s.pills) {
                     if (!pill.isNull()) repolish(pill);
                 }
-                for (const auto &label : s.toggleLabels) {
-                    if (label.isNull()) continue;
-                    setToggleText(label, wide);
-                    repolish(label);
-                }
                 qDebug().noquote() << "[layout]" << (wide ? "wide: quick actions with labels" : "narrow: quick actions as icons")
                                    << "at" << m_central->width();
             }
             const auto style = wide ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
             for (const auto &pill : s.pills) {
                 if (!pill.isNull() && pill->toolButtonStyle() != style) pill->setToolButtonStyle(style);
+            }
+            // With labels the two columns are equally wide, as wide as the longest label.
+            if (auto *grid = s.actionsCard.isNull() ? nullptr : qobject_cast<QGridLayout *>(s.actionsCard->layout())) {
+                int column = 0;
+                if (wide) {
+                    for (const auto &pill : s.pills) {
+                        if (!pill.isNull()) column = std::max(column, pill->sizeHint().width());
+                    }
+                }
+                grid->setColumnMinimumWidth(0, column);
+                grid->setColumnMinimumWidth(1, column);
             }
             if (s.status) s.status->setWide(wide);
         }
@@ -1757,18 +2026,17 @@ namespace Shadowlos::ChromeImpl {
         // side margins and the gap between its two columns.
         static constexpr int kRowGaps = 24 + 3 * 8;
         static constexpr int kActionsFrame = 32 + 8;
-        static constexpr int kWidePillFontPx = 15;
+        static constexpr int kWidePillFontPx = 16;
         bool m_minPending = false;
         int m_needed = 0;
         int m_neededWide = 0;
         int m_narrowMinWidth = 0;
 
-        // As the sheet lays a labelled pill out in a wide window (15px text, 12/16px padding):
-        // padding, icon, icon-text gap, text, padding.
+        // A labelled pill as designed (16px medium text): 14 px, the 20 px icon, 8 px, the text,
+        // 18 px; and a little spare for the style's rounding.
         static int wideLabelledWidth(const QToolButton *pill) {
-            QFont font = pill->font();
-            font.setPixelSize(kWidePillFontPx);
-            return 12 + pill->iconSize().width() + 6 + QFontMetrics(font).horizontalAdvance(pill->text()) + 16 + 4;
+            const QFontMetrics fm(Shadowlos::Look::font(kWidePillFontPx, 500));
+            return 14 + 20 + 8 + fm.horizontalAdvance(pill->text()) + 18 + 3;
         }
 
         QPointer<QWidget> m_central;
@@ -1778,6 +2046,61 @@ namespace Shadowlos::ChromeImpl {
         static QPointer<WideWatch> w;
         return w;
     }
+
+    // ------------------------------------------------------------------- log
+
+    // The log's colours while the theme is on. The lines themselves are grey (the sheet);
+    // hosts and addresses are the library's yellow, an error level is a red tag, a warning
+    // yellow, debug lines quieter. Upstream's highlighter keeps its own rules for other themes.
+    class LogHighlighter final : public Qv2ray::ui::SyntaxHighlighter {
+    public:
+        explicit LogHighlighter(QTextDocument *document) : Qv2ray::ui::SyntaxHighlighter(true, document) {
+            namespace L = Shadowlos::Look;
+            const auto text = [](QRgb rgb, bool bold = false) {
+                QTextCharFormat format;
+                format.setForeground(L::color(rgb));
+                if (bold) format.setFontWeight(QFont::Bold);
+                return format;
+            };
+            QTextCharFormat tag;
+            tag.setBackground(L::color(L::Red5));
+            tag.setForeground(QColor(Qt::white));
+            tag.setFontWeight(QFont::Bold);
+
+            add(QStringLiteral("\\bD[Ee][Bb][Uu][Gg]\\b"), text(L::T3));
+            add(QStringLiteral("\\bW[Aa][Rr][Nn](?:[Ii][Nn][Gg])?\\b"), text(L::Yellow, true));
+            add(QStringLiteral("\\b(?:ERROR|FATAL|PANIC)\\b"), tag);
+            add(QStringLiteral("\\b(?:error|rejected)\\b"), text(L::Red));
+            add(QStringLiteral("\\baccepted\\b"), text(L::Green));
+            add(QStringLiteral("\\b(?:tcp|udp):"), text(L::Accent));
+            // An address or a host with its port.
+            add(QStringLiteral("\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{1,5})?\\b"), text(L::Yellow));
+            add(QStringLiteral("\\[[0-9a-fA-F:.]+\\](?::\\d{1,5})?"), text(L::Yellow));
+            add(QStringLiteral("\\b(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,}:\\d{1,5}\\b"), text(L::Yellow));
+        }
+
+    protected:
+        void highlightBlock(const QString &text) override {
+            for (const Rule &rule : m_rules) {
+                auto matches = rule.pattern.globalMatch(text);
+                while (matches.hasNext()) {
+                    const auto match = matches.next();
+                    setFormat(match.capturedStart(), match.capturedLength(), rule.format);
+                }
+            }
+            setCurrentBlockState(0);
+        }
+
+    private:
+        struct Rule {
+            QRegularExpression pattern;
+            QTextCharFormat format;
+        };
+
+        void add(const QString &pattern, const QTextCharFormat &format) { m_rules.append({QRegularExpression(pattern), format}); }
+
+        QList<Rule> m_rules;
+    };
 
 } // namespace Shadowlos::ChromeImpl
 
@@ -1897,6 +2220,40 @@ namespace Shadowlos::Chrome {
         return line;
     }
 
+    Qv2ray::ui::SyntaxHighlighter *MakeLogHighlighter(QTextDocument *document) {
+        return new ChromeImpl::LogHighlighter(document);
+    }
+
+    QString SpeedLine(const QString &text) {
+        if (!ThemeActive()) return StatusLine(text);
+        // Upstream's «Прокси: 1.20 KiB↑ 18.40 MiB↓»; no figures before the first reading.
+        static const QRegularExpression figures(QStringLiteral("([0-9.]+) ?([KMGT]?)i?B↑\\s*([0-9.]+) ?([KMGT]?)i?B↓"));
+        const auto bytes = [](const QString &number, const QString &unit) {
+            double value = number.toDouble();
+            for (int i = QStringLiteral("KMGT").indexOf(unit); i >= 0; --i) value *= 1024.0;
+            return static_cast<qint64>(value);
+        };
+        const auto arrow = [](const char *name) {
+            return QStringLiteral("<img src=\":/shadowlos/icons/%1@2x.png\" width=\"12\" height=\"12\" style=\"vertical-align: middle\">")
+                .arg(QLatin1String(name));
+        };
+        QStringList parts;
+        for (const QString &line : text.split(QLatin1Char('\n'))) {
+            const int colon = line.indexOf(QLatin1Char(':'));
+            const QString name = (colon < 0 ? line : line.left(colon)).trimmed();
+            if (name.isEmpty()) continue;
+            qint64 up = 0, down = 0;
+            if (const auto m = figures.match(line); m.hasMatch()) {
+                up = bytes(m.captured(1), m.captured(2));
+                down = bytes(m.captured(3), m.captured(4));
+            }
+            parts << QStringLiteral("<span style=\"color:#EFF2F5\">%1</span>&nbsp;%2&nbsp;%3&nbsp;%4&nbsp;%5")
+                         .arg(name.toHtmlEscaped(), arrow("arrow-up"), Shadowlos::Look::rateText(up).toHtmlEscaped(), arrow("arrow-down"),
+                              Shadowlos::Look::rateText(down).toHtmlEscaped());
+        }
+        return parts.join(QStringLiteral("&nbsp;&nbsp;&nbsp;&nbsp;"));
+    }
+
     // ----------------------------------------------------------- simple view
 
     // Обычный (the default) lists only what a user picks a server by: name, test result and
@@ -1915,6 +2272,8 @@ namespace Shadowlos::Chrome {
     // saved comes back at a usable width.
     void fitColumns(Ui::MainWindow *ui) {
         auto *table = ui->profilesTableView;
+        // The theme's list has the design's own widths; what follows fits upstream's painting.
+        if (Shadowlos::Table::FitColumns(table)) return;
         auto *header = table->horizontalHeader();
         auto *view = static_cast<QAbstractItemView *>(table);
         const bool simple = simpleViewOn();
@@ -2008,13 +2367,14 @@ namespace Shadowlos::Chrome {
         auto *table = ui->profilesTableView;
         for (int col : {ProfilesTableModel::ColType, ProfilesTableModel::ColAddress})
             table->setColumnHidden(col, simple);
-        // The sheet sets a bigger font and a left indent on the rows in the simple view.
         table->setProperty("slSimple", simple);
+        // The theme's own rows, header and scroll bar, or upstream's painting under another theme.
+        Shadowlos::Table::Apply(table, simple);
         repolish(table);
         repolish(table->horizontalHeader());
         // Column titles over their values: the simple view's last column is wide.
         table->horizontalHeader()->setDefaultAlignment(simple ? Qt::AlignLeft | Qt::AlignVCenter : Qt::AlignCenter);
-        table->verticalHeader()->setDefaultSectionSize(simple ? 64 : kDenseRowPx);
+        table->verticalHeader()->setDefaultSectionSize(simple ? 64 : 28);
         // The logs/connections panel: only in Продвинутый.
         if (QWidget *panel = ui->splitter->widget(1)) panel->setVisible(!simple);
         fitColumns(ui);
@@ -2100,10 +2460,13 @@ namespace Shadowlos::Chrome {
         }
         if (s.filler) s.filler->setVisible(mini);
         if (s.viewLine) s.viewLine->setVisible(mini);
-        ui->toolButton_startstop->setFixedSize(mini ? 96 : 64, mini ? 96 : 64);
-        if (s.powerCard) s.powerCard->setFixedWidth(mini ? kPowerCardWidthMini : kPowerCardWidth);
-        const QString label = translate("View: %1").arg(viewName(view));
-        if (s.viewButton) s.viewButton->setText(label);
+        ui->toolButton_startstop->setFixedSize(mini ? 112 : 104, mini ? 112 : 104);
+        if (s.powerCard) {
+            s.powerCard->setFixedWidth(mini ? kPowerCardWidthMini : kPowerCardWidth);
+            // The whole top row is as tall as this card.
+            s.powerCard->setFixedHeight(view == View::Advanced ? kTopRowHeightTall : kTopRowHeight);
+        }
+        if (auto *pill = dynamic_cast<ViewPill *>(s.viewButton.data())) pill->setView(viewName(view));
         for (const auto &item : s.items) {
             if (item.isNull()) continue;
             item->setProperty("slCurrent", item->view() == view);
@@ -2119,15 +2482,28 @@ namespace Shadowlos::Chrome {
         for (const auto &toggle : s.toggleLabels) {
             if (toggle.isNull()) continue;
             toggle->setProperty("slCompact", view != View::Advanced);
-            setToggleText(toggle, false);
+            setToggleText(toggle);
         }
+        // 40 px rows 12 px apart; Продвинутый's two-line rows are 38 px, 6 px apart.
+        for (const auto &row : s.toggleRows) {
+            if (!row.isNull()) row->setFixedHeight(view == View::Advanced ? 38 : 40);
+        }
+        if (s.togglesLayout) s.togglesLayout->setSpacing(view == View::Advanced ? 6 : 12);
         syncImprove();
         // The consent window, once, in Обычный or Продвинутый only.
         Shadowlos::Journal::ConsentViewChanged(view != View::Minimal);
         // Traffic speed only in Продвинутый.
+        // As wide as a usual reading, so the bar does not move while the figures change.
         ui->label_speed->ensurePolished();
-        ui->label_speed->setMinimumWidth(ui->label_speed->fontMetrics().horizontalAdvance(
-            StatusLine(QObject::tr("Proxy: %1\nDirect: %2").arg(QStringLiteral("99.9 KiB↑ 99.9 MiB↓"), QStringLiteral("99.9 KiB↑ 99.9 KiB↓")))) + 8);
+        {
+            const QString shown = ui->label_speed->text();
+            ui->label_speed->setMinimumWidth(0);
+            ui->label_speed->setText(SpeedLine(QObject::tr("Proxy: %1\nDirect: %2")
+                                                   .arg(QStringLiteral("999.90 KiB↑ 999.90 KiB↓"), QStringLiteral("99.90 KiB↑ 99.90 KiB↓"))));
+            const int usual = ui->label_speed->sizeHint().width();
+            ui->label_speed->setText(shown);
+            ui->label_speed->setMinimumWidth(usual);
+        }
         ui->label_speed->setVisible(view == View::Advanced);
         if (s.speedSep) s.speedSep->setVisible(view == View::Advanced);
         // Narrow first: the minimum below is measured in the narrow layout of this view.
@@ -2139,6 +2515,9 @@ namespace Shadowlos::Chrome {
         applySimpleView(ui);
 
         // The window: the minimal view as small as it can be; a full view gets its size back.
+        // The cards settle first: a pill that lost its label tells its card with a posted
+        // event, and the minimum below must not be measured from the labelled row.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
         if (s.central && s.central->layout()) s.central->layout()->activate();
         if (window->layout()) window->layout()->activate();
         if (mini) {
@@ -2170,13 +2549,12 @@ namespace Shadowlos::Chrome {
             poll->stop();
             QTimer::singleShot(1200, window, [window, ui, errToken] {
                 Shell &s = shell();
-                if (demoHas("menu") && s.viewButton && s.view != View::Minimal) {
-                    QToolButton *button = s.viewButton.data();
-                    QMenu *menu = button->menu();
+                if (auto *pill = dynamic_cast<ViewPill *>(s.viewButton.data());
+                    demoHas("menu") && pill != nullptr && pill->list() != nullptr && s.view != View::Minimal) {
+                    QMenu *menu = pill->list();
                     menu->setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
                     menu->setAttribute(Qt::WA_TranslucentBackground, true);
-                    const QSize size = menu->sizeHint();
-                    menu->move(button->mapToGlobal(QPoint(button->width() - size.width(), button->height() + 4)));
+                    menu->move(pill->listPlace());
                     menu->show();
                 }
                 if (demoHas("tip")) {
@@ -2189,10 +2567,9 @@ namespace Shadowlos::Chrome {
                 // and the status card's line.
                 if (const QString raw = Shadowlos::ErrorText::DemoRaw(errToken); !raw.isEmpty()) {
                     Shadowlos::ErrorText::SetConnectError(raw);
-                    auto *box = new QMessageBox(QMessageBox::Warning, Shadowlos::ErrorText::ConnectTitle(),
-                                                Shadowlos::ErrorText::Sentence(raw, Shadowlos::ErrorText::ConnectFallback()),
-                                                QMessageBox::Ok, window);
-                    Shadowlos::ErrorText::AttachRaw(box, raw);
+                    QDialog *box = Shadowlos::ErrorText::MakeBox(Shadowlos::ErrorText::ConnectTitle(),
+                                                                 Shadowlos::ErrorText::Sentence(raw, Shadowlos::ErrorText::ConnectFallback()),
+                                                                 raw, {}, window);
                     box->setAttribute(Qt::WA_ShowWithoutActivating, true);
                     box->setAttribute(Qt::WA_DeleteOnClose, true);
                     box->show();
@@ -2203,38 +2580,37 @@ namespace Shadowlos::Chrome {
         poll->start();
     }
 
-    // A 24px pause or play glyph in the accent blue, drawn at 2x.
-    QIcon logGlyph(bool pause) {
-        QPixmap pixmap(48, 48);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(Shadowlos::ChromeImpl::hex(0x3399FF));
-        if (pause) {
-            painter.drawRoundedRect(QRectF(13, 10, 8, 28), 2, 2);
-            painter.drawRoundedRect(QRectF(27, 10, 8, 28), 2, 2);
-        } else {
-            painter.drawPolygon(QPolygonF({QPointF(15, 10), QPointF(38, 24), QPointF(15, 38)}));
-        }
-        painter.end();
-        pixmap.setDevicePixelRatio(2);
-        return QIcon(pixmap);
-    }
+    // The small pills' glyphs: the library's 16 px strokes in the accent, drawn here at 1x and
+    // 2x and put on the pills' wider canvas.
+    enum class Glyph { Pause, Play, Send };
 
-    // An arrow up, the design's blue, for «Отправить в поддержку».
-    QIcon sendGlyph() {
-        QPixmap pixmap(48, 48);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        QPen pen(Shadowlos::ChromeImpl::hex(0x3399FF), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        painter.setPen(pen);
-        painter.drawLine(QPointF(24, 38), QPointF(24, 11));
-        painter.drawPolyline(QPolygonF({QPointF(12, 22), QPointF(24, 10), QPointF(36, 22)}));
-        painter.end();
-        pixmap.setDevicePixelRatio(2);
-        return QIcon(pixmap);
+    QIcon strokeGlyph(Glyph glyph) {
+        const auto draw = [glyph](int scale) {
+            QImage image(16 * scale, 16 * scale, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.scale(scale, scale);
+            const QColor accent = Shadowlos::Look::color(Shadowlos::Look::Accent);
+            painter.setPen(QPen(accent, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.setBrush(Qt::NoBrush);
+            switch (glyph) {
+                case Glyph::Pause:
+                    painter.drawLine(QPointF(5.2, 3.5), QPointF(5.2, 12.5));
+                    painter.drawLine(QPointF(10.8, 3.5), QPointF(10.8, 12.5));
+                    break;
+                case Glyph::Play:
+                    painter.setBrush(accent);
+                    painter.drawPolygon(QPolygonF({QPointF(5.5, 3.8), QPointF(12.2, 8), QPointF(5.5, 12.2)}));
+                    break;
+                case Glyph::Send:
+                    Shadowlos::Look::drawArrow(&painter, true, 0, 8, 16, accent);
+                    break;
+            }
+            painter.end();
+            return image;
+        };
+        return Shadowlos::Look::padded(draw(1), draw(2), Shadowlos::ChromeImpl::kLittleGlyph, Shadowlos::ChromeImpl::kLittleGlyphPad);
     }
 
     // Pause / resume for the log, in the corner of the Logs / Apps tabs while Logs is open.
@@ -2246,17 +2622,14 @@ namespace Shadowlos::Chrome {
         auto *log = ui->masterLogBrowser;
         auto *button = new QToolButton(tabs);
         button->setObjectName(QStringLiteral("slLogPause"));
-        button->setProperty("slRole", "pill");
-        button->setIconSize(QSize(16, 16));
-        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button->setCursor(Qt::PointingHandCursor);
+        stylePill(button, nullptr, true);
         const auto sync = [button, log] {
             const bool paused = log->property("slLogPaused").toBool();
             button->setText(paused ? translate("Resume log") : translate("Pause log"));
-            button->setIcon(logGlyph(!paused));
+            button->setIcon(strokeGlyph(paused ? Glyph::Play : Glyph::Pause));
+            button->setToolTip(button->text());
         };
         sync();
-        repolish(button);
         // «Отправить в поддержку» left of it (ShadowlosSupportLogs.cpp, mockup-logs-v2.png).
         auto *corner = new QWidget(tabs);
         auto *cornerRow = new QHBoxLayout(corner);
@@ -2264,13 +2637,9 @@ namespace Shadowlos::Chrome {
         cornerRow->setSpacing(8);
         auto *send = new QToolButton(corner);
         send->setObjectName(QStringLiteral("slLogSupport"));
-        send->setProperty("slRole", "pill");
-        send->setIconSize(QSize(16, 16));
-        send->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        send->setCursor(Qt::PointingHandCursor);
         send->setText(QStringLiteral("Отправить в поддержку"));
-        send->setIcon(sendGlyph());
-        repolish(send);
+        stylePill(send, nullptr, true);
+        send->setIcon(strokeGlyph(Glyph::Send));
         QObject::connect(send, &QToolButton::clicked, send, [send, log] {
             send->setEnabled(false);
             send->setText(QStringLiteral("Отправляем…"));
@@ -2405,7 +2774,7 @@ namespace Shadowlos::Chrome {
         s.central = central;
         auto *root = new QVBoxLayout(central);
         root->setContentsMargins(12, 12, 12, 12);
-        root->setSpacing(12);
+        root->setSpacing(8);
 
         // The «Вид» list of the menu bar's button (Минимальный has its own line of names).
         auto *viewMenu = new QMenu(central);
@@ -2425,9 +2794,10 @@ namespace Shadowlos::Chrome {
         auto *menuCard = makeCard(central, "slMenuCard");
         s.menuCard = menuCard;
         menuCard->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        menuCard->setFixedHeight(44);
         auto *menuRow = new QHBoxLayout(menuCard);
-        menuRow->setContentsMargins(8, 4, 8, 4);
-        menuRow->setSpacing(8);
+        menuRow->setContentsMargins(6, 0, 6, 0);
+        menuRow->setSpacing(4);
         for (QToolButton *button : {ui->toolButton_program, ui->toolButton_preferences, ui->toolButton_testing,
                                     ui->toolButton_routing, ui->toolButton_tools}) {
             ui->horizontalLayout_2->removeWidget(button);
@@ -2440,14 +2810,15 @@ namespace Shadowlos::Chrome {
             menuRow->addWidget(button);
         }
         menuRow->addStretch(1);
-        auto *appUpdate = makePill(menuCard, "slAppUpdate", translate("Update app"), "refresh");
-        appUpdate->setCursor(Qt::PointingHandCursor);
-        appUpdate->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); // never squeezed to its icon
-        // «Обновить»: always pressable, an accent while a verified update is ready, its outcome
-        // on a status line that takes only free room (ShadowlosUpdater), else hangs under it.
+        auto *appUpdate = makePill(menuCard, "slAppUpdate", translate("Update app"), "update", true);
+        // «Обновить»: always pressable, filled with the accent while a verified update is ready,
+        // its outcome on a status line that takes only free room (ShadowlosUpdater), else hangs
+        // under it.
         menuRow->addWidget(Shadowlos::Updater::Install(window, appUpdate));
         s.viewButton = makeViewButton(menuCard, "slViewButton", viewMenu);
+        menuRow->addSpacing(4);
         menuRow->addWidget(s.viewButton);
+        menuRow->addSpacing(4);
         menuRow->addWidget(appUpdate);
         root->addWidget(menuCard);
         // Read by MainWindow::applyTopBarMetrics: the design sizes these to their labels.
@@ -2463,8 +2834,9 @@ namespace Shadowlos::Chrome {
         s.powerCard = powerCard;
         powerCard->setFixedWidth(kPowerCardWidth);
         powerCard->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+        powerCard->setFixedHeight(kTopRowHeight);
         auto *powerLayout = new QGridLayout(powerCard);
-        powerLayout->setContentsMargins(0, 16, 0, 16);
+        powerLayout->setContentsMargins(0, 0, 0, 0);
         auto *power = new PowerButton(powerCard);
         power->setObjectName(QStringLiteral("toolButton_startstop"));
         powerLayout->addWidget(power, 0, 0, Qt::AlignCenter);
@@ -2481,8 +2853,11 @@ namespace Shadowlos::Chrome {
         s.actionsCard = actionsCard;
         actionsCard->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         auto *actionsLayout = new QGridLayout(actionsCard);
-        actionsLayout->setContentsMargins(16, 12, 16, 12);
+        actionsLayout->setContentsMargins(16, 0, 16, 0);
         actionsLayout->setSpacing(8);
+        // The two rows of pills in the card's middle.
+        actionsLayout->setRowStretch(0, 1);
+        actionsLayout->setRowStretch(3, 1);
 
         auto *add = makePill(actionsCard, "slAddConfig", translate("Add config"), "add-config");
         add->setPopupMode(QToolButton::InstantPopup);
@@ -2505,10 +2880,10 @@ namespace Shadowlos::Chrome {
         auto *latency = makeActionPill(actionsCard, "slLatency", translate("Measure latency"), "latency",
                                        ui->actionUrl_Test_Group);
         setPillTip(latency, latency->text(), translate("Checks which servers answer and how fast."));
-        actionsLayout->addWidget(add, 0, 0);
-        actionsLayout->addWidget(ui->toolButton_update_subs, 0, 1);
-        actionsLayout->addWidget(speedtest, 1, 0);
-        actionsLayout->addWidget(latency, 1, 1);
+        actionsLayout->addWidget(add, 1, 0);
+        actionsLayout->addWidget(ui->toolButton_update_subs, 1, 1);
+        actionsLayout->addWidget(speedtest, 2, 0);
+        actionsLayout->addWidget(latency, 2, 1);
         for (QToolButton *pill : {add, ui->toolButton_update_subs, speedtest, latency}) {
             pill->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             s.pills << pill;
@@ -2547,14 +2922,17 @@ namespace Shadowlos::Chrome {
         s.modesCard = modesCard;
         modesCard->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         auto *modesLayout = new QHBoxLayout(modesCard);
-        modesLayout->setContentsMargins(16, 8, 16, 8);
+        modesLayout->setContentsMargins(20, 0, 16, 0);
         modesLayout->setSpacing(16);
         auto *toggles = new QVBoxLayout();
-        toggles->setSpacing(10);
+        toggles->setSpacing(12);
+        s.togglesLayout = toggles;
         toggles->addStretch(1);
         for (QCheckBox *box : {ui->checkBox_VPN, ui->checkBox_SystemProxy, ui->system_dns}) {
             ui->verticalLayout_4->removeWidget(box);
-            toggles->addWidget(makeToggleRow(modesCard, box));
+            QWidget *row = makeToggleRow(modesCard, box);
+            s.toggleRows << row;
+            toggles->addWidget(row);
         }
         {
             // «Не пускать без VPN»: the kill switch (ShadowlosKillSwitch.cpp).
@@ -2573,6 +2951,7 @@ namespace Shadowlos::Chrome {
             });
             s.killRow = makeToggleRow(modesCard, box);
             s.killRow->hide();
+            s.toggleRows << s.killRow;
             toggles->addWidget(s.killRow);
             KillSwitch::Install();
         }
@@ -2588,6 +2967,7 @@ namespace Shadowlos::Chrome {
                 if (box->isChecked() != on) box->setChecked(on);
             });
             s.improveRow = makeToggleRow(modesCard, box);
+            s.toggleRows << s.improveRow;
             toggles->addWidget(s.improveRow);
         }
         toggles->addStretch(1);
@@ -2628,16 +3008,19 @@ namespace Shadowlos::Chrome {
         auto *bottomBar = makeCard(central, "slBottomBar");
         s.bottomBar = bottomBar;
         bottomBar->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        bottomBar->setFixedHeight(48);
         auto *barLayout = new QHBoxLayout(bottomBar);
-        barLayout->setContentsMargins(14, 6, 8, 6);
-        barLayout->setSpacing(10);
+        barLayout->setContentsMargins(16, 0, 6, 0);
+        barLayout->setSpacing(12);
         const auto separator = [bottomBar] {
             auto *line = new QFrame(bottomBar);
             line->setObjectName(QStringLiteral("slSep"));
-            line->setFixedSize(1, 14);
+            line->setFixedSize(1, 20);
             return line;
         };
         Corner &corners = makeCorners(status);
+        // Digits of one width, so the seconds do not move the minutes.
+        corners.stopwatch->setFont(Shadowlos::Look::font(13, 400, true));
         status->setStopwatch(corners.stopwatch);
         barLayout->addWidget(corners.version);
         s.improveSep = separator();
@@ -2659,11 +3042,14 @@ namespace Shadowlos::Chrome {
             auto *hint = new ElideLabel(bottomBar, "improveHint");
             hint->setObjectName(QStringLiteral("slImproveHint"));
             hint->setFullText(QStringLiteral("Включите, чтобы видеть тип блокировок и ваш регион"));
+            // Never wider than its text, and the first to get room (the stretch after it takes
+            // what is left): it is cut only when the bar is really short.
+            hint->setSnug(true);
             hint->hide();
             QObject::connect(consent, &QAction::toggled, bottomBar, [] { syncImprove(); });
             barLayout->addWidget(label);
             barLayout->addWidget(sw, 0, Qt::AlignVCenter);
-            barLayout->addWidget(hint, 1);
+            barLayout->addWidget(hint, 100);
             s.improveLabel = label;
             s.improveSwitch = sw;
             s.improveHint = hint;
@@ -2694,6 +3080,7 @@ namespace Shadowlos::Chrome {
         ui->label_inbound->hide();
         // As wide as a typical reading, so the window does not grow while the numbers change.
         ui->label_speed->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        ui->label_speed->setContentsMargins(0, 0, 10, 0);
         barLayout->addWidget(ui->label_speed);
         root->addWidget(bottomBar);
 
@@ -2710,12 +3097,13 @@ namespace Shadowlos::Chrome {
         ui->verticalSpacer_modes_top = nullptr;
         ui->verticalSpacer_modes_bottom = nullptr;
 
-        auto *table = ui->profilesTableView;
-        table->setItemDelegate(new RowDelegate(table));
-        table->setAlternatingRowColors(true);
-        table->setShowGrid(false);
+        Shadowlos::Table::Install(ui->profilesTableView);
 
-        QObject::connect(themeManager(), &ThemeManager::themeChanged, window, [] { applyCaptionToVisibleWindows(); });
+        QObject::connect(themeManager(), &ThemeManager::themeChanged, window, [ui] {
+            applyCaptionToVisibleWindows();
+            // The list changes painter with the theme.
+            if (shell().applied) applySimpleView(ui);
+        });
 
         // After MainWindow's constructor, which sets these up later than this runs (and
         // restores the saved window size).
@@ -2726,10 +3114,12 @@ namespace Shadowlos::Chrome {
             if (auto *filter = qobject_cast<QToolButton *>(ui->tabWidget->cornerWidget(Qt::TopRightCorner))) {
                 filter->setObjectName(QStringLiteral("slFilterButton"));
                 filter->setIcon(icon("filter"));
-                filter->setIconSize(QSize(16, 16));
-                filter->setFixedSize(28, 28);
+                filter->setIconSize(QSize(18, 18));
                 filter->setCursor(Qt::PointingHandCursor);
                 repolish(filter);
+                // The tab widget gives its corner the button's size hint, which the sheet makes
+                // 36 px (#slFilterButton); it placed the corner at the stock size: place it again.
+                QCoreApplication::postEvent(ui->tabWidget, new QEvent(QEvent::LayoutRequest));
             }
 
             Shadowlos::ImportStaticProfilesIfEmpty();
@@ -2740,6 +3130,15 @@ namespace Shadowlos::Chrome {
             else if (demoHas("normal")) view = View::Normal;
             else if (demoHas("advanced")) view = View::Advanced;
             applyView(view, false);
+            // The saved size once more: MainWindow restored it against the minimum of the row as
+            // the .ui lays it out (every part shown), which is wider than a full view's own.
+            if (view != View::Minimal && !window->isMaximized() && !window->isFullScreen()) {
+                const QStringList saved = Configs::dataManager->settingsRepo->mw_size.split(QLatin1Char('x'));
+                const QSize want = saved.size() == 2 ? QSize(saved[0].toInt(), saved[1].toInt()) : QSize();
+                // A size saved in Минимальный is not a full view's (applyView restored that one).
+                if (want.width() >= 700 && want.height() > 0 && want.width() < window->width())
+                    window->resize(want.expandedTo(window->minimumSize()));
+            }
             installStartupLatencyTest(window, ui);
             installCheckHint(ui);
             installLogPause(ui);

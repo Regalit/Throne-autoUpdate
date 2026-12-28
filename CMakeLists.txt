@@ -101,6 +101,12 @@ set(PROJECT_SOURCES
         src/global/ShadowlosBootstrap.cpp
         include/ui/shadowlos/ShadowlosChrome.hpp
         src/ui/shadowlos/ShadowlosChrome.cpp
+        include/ui/shadowlos/ShadowlosLook.hpp
+        src/ui/shadowlos/ShadowlosLook.cpp
+        include/ui/shadowlos/ShadowlosTable.hpp
+        src/ui/shadowlos/ShadowlosTable.cpp
+        include/ui/shadowlos/ShadowlosSheet.hpp
+        src/ui/shadowlos/ShadowlosSheet.cpp
         include/ui/shadowlos/ShadowlosUpdater.hpp
         src/ui/shadowlos/ShadowlosUpdater.cpp
         include/ui/shadowlos/ShadowlosRouting.hpp
@@ -654,6 +660,9 @@ endif ()
 set_property(SOURCE "3rdparty/SQLiteCpp/src/sqlite3.c" PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 # Shadowlos: needs the full Ui::MainWindow, which a batch-mate defining MW_INTERFACE would hide.
 set_property(SOURCE src/ui/shadowlos/ShadowlosChrome.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+set_property(SOURCE src/ui/shadowlos/ShadowlosLook.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+set_property(SOURCE src/ui/shadowlos/ShadowlosTable.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+set_property(SOURCE src/ui/shadowlos/ShadowlosSheet.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 set_property(SOURCE src/ui/shadowlos/ShadowlosUpdater.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 set_property(SOURCE src/ui/shadowlos/ShadowlosRouting.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 set_property(SOURCE src/ui/shadowlos/ShadowlosJournal.cpp PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)

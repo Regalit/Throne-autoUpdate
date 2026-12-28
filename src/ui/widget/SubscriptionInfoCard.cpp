@@ -23,6 +23,9 @@
 #include "include/database/entities/Group.h"
 #include "include/global/Utils.hpp"
 #include "include/ui/setting/ThemeManager.hpp"
+#include "include/ui/shadowlos/ShadowlosChrome.hpp"
+#include "include/ui/shadowlos/ShadowlosLook.hpp"
+#include "include/ui/shadowlos/ShadowlosTable.hpp"
 #include "include/ui/stats/dialog_endpoint_details.h"
 
 namespace {
@@ -177,6 +180,7 @@ SubscriptionInfoCard::SubscriptionInfoCard(QWidget *parent)
     applyTheme();
 
     connect(themeManager(), &ThemeManager::themeChanged, this, [this](const QString &) {
+        applyMetrics(); // Shadowlos: the theme's strip has its own sizes
         applyTheme();
         updateData(); });
 
@@ -294,8 +298,20 @@ void SubscriptionInfoCard::setupUi() {
 
 void SubscriptionInfoCard::applyMetrics() {
     const QFontMetrics fm = fontMetrics();
-    m_chipHeight = fm.height() + 4;
-    m_iconSize = std::max(12, fm.height() * 3 / 4);
+    // Shadowlos: the theme's strip is the design library's: 40 px high, 16 px icons, no dividers.
+    const bool themed = Shadowlos::Chrome::ThemeActive();
+    m_chipHeight = themed ? 24 : fm.height() + 4;
+    m_iconSize = themed ? 16 : std::max(12, fm.height() * 3 / 4);
+    if (auto *row = qobject_cast<QHBoxLayout *>(layout())) {
+        row->setContentsMargins(themed ? QMargins(16, 0, 20, 1) : QMargins(10, 2, 10, 2));
+        row->setSpacing(themed ? 12 : 8);
+    }
+    for (QFrame *badge : {m_expiryBadge, m_intervalBadge, m_announceBadge}) {
+        if (auto *lay = qobject_cast<QHBoxLayout *>(badge->layout())) {
+            lay->setContentsMargins(themed ? QMargins() : QMargins(6, 0, 6, 0));
+            lay->setSpacing(themed ? 6 : 4);
+        }
+    }
 
     for (QFrame *badge : {m_expiryBadge, m_intervalBadge, m_announceBadge})
         badge->setFixedHeight(m_chipHeight);
@@ -303,21 +319,24 @@ void SubscriptionInfoCard::applyMetrics() {
         icon->setFixedSize(m_iconSize, m_iconSize);
     for (QFrame *sep : {m_sepQuota, m_sepExpiry, m_sepInterval, m_sepAnnounce, m_sepActions})
         sep->setFixedSize(1, fm.height() - 2);
+    // Shadowlos: the theme's link glyphs carry 2 px of canvas at their right (6 px to the text).
     for (QPushButton *btn : {m_btnPortal, m_btnSupport})
-        btn->setIconSize(QSize(m_iconSize, m_iconSize));
+        btn->setIconSize(QSize(m_iconSize + (themed ? 2 : 0), m_iconSize));
     setLinksCompact(true);
 
-    m_progressBar->setFixedHeight(std::max(10, fm.height() - 4));
+    m_progressBar->setFixedHeight(themed ? 10 : std::max(10, fm.height() - 4));
     m_titleLabel->setMaximumWidth(fm.averageCharWidth() * 20);
-    setFixedHeight(m_chipHeight + 8);
+    setFixedHeight(themed ? 40 : m_chipHeight + 8);
     reportGeometry();
 }
 
 void SubscriptionInfoCard::setLinksCompact(bool compact) {
+    // Shadowlos: the theme's links stand 16 px apart (the sheet's left padding).
+    const int lead = Shadowlos::Chrome::ThemeActive() ? 16 : 0;
     const auto apply = [&](QPushButton *btn, const QString &text) {
         btn->setText(compact ? QString() : text);
         if (compact) {
-            btn->setFixedSize(m_chipHeight, m_chipHeight);
+            btn->setFixedSize(m_chipHeight + lead, m_chipHeight);
         } else {
             btn->setMinimumSize(0, m_chipHeight);
             btn->setMaximumSize(QWIDGETSIZE_MAX, m_chipHeight);
@@ -449,7 +468,8 @@ void SubscriptionInfoCard::updateAnnouncementLayout() {
     const auto elideTitle = [&](int maxWidth) { m_titleLabel->setText(titleFm.elidedText(m_group->name, Qt::ElideRight, maxWidth)); };
     elideTitle(m_titleLabel->maximumWidth());
 
-    const int barWidth = std::clamp(width() / 7, avgChar * 18, avgChar * 38);
+    const bool themed = Shadowlos::Chrome::ThemeActive(); // Shadowlos: the design's 200 px bar
+    const int barWidth = themed ? 200 : std::clamp(width() / 7, avgChar * 18, avgChar * 38);
     m_progressBar->setFixedWidth(barWidth);
 
     for (QWidget *w : std::initializer_list<QWidget *>{m_sepQuota, m_progressBar, m_quotaLabel})
@@ -461,6 +481,10 @@ void SubscriptionInfoCard::updateAnnouncementLayout() {
     m_btnPortal->setVisible(!m_webUrl.isEmpty());
     m_btnSupport->setVisible(!m_supportUrl.isEmpty());
     m_sepActions->setVisible(!m_webUrl.isEmpty() || !m_supportUrl.isEmpty());
+    if (themed) {
+        m_sepQuota->hide();
+        m_sepActions->hide();
+    }
     setLinksCompact(true);
 
     // A squeezed QLabel clips instead of eliding, so shed width by priority until the row fits.
@@ -531,11 +555,15 @@ void SubscriptionInfoCard::updateData() {
 
     if (sub.has_quota) {
         const int pct = static_cast<int>(sub.percentUsed());
-        m_progressBar->setValue(sub.total > 0 ? pct : 100);
+        // Shadowlos: the theme's rounded fill needs a few pixels to show at all.
+        const bool themed = Shadowlos::Chrome::ThemeActive();
+        m_progressBar->setValue(sub.total > 0 ? (themed && sub.used() > 0 ? std::max(pct, 4) : pct) : 100);
         setStyleProperty(m_progressBar, "level", sub.isExpired() || (sub.total > 0 && pct >= 90) ? QStringLiteral("danger") : QStringLiteral("ok"));
         const QString used = ReadableSize(sub.used());
-        m_quotaLabel->setText(sub.total > 0 ? QStringLiteral("%1 / %2 (%3%)").arg(used, ReadableSize(sub.total), QString::number(pct))
-                                            : QStringLiteral("%1 / ∞").arg(used));
+        // Shadowlos: «5,74 из 200 ГБ (2%)» in the theme.
+        m_quotaLabel->setText(themed          ? Shadowlos::Look::quotaText(sub.used(), sub.total, pct)
+                              : sub.total > 0 ? QStringLiteral("%1 / %2 (%3%)").arg(used, ReadableSize(sub.total), QString::number(pct))
+                                              : QStringLiteral("%1 / ∞").arg(used));
     }
 
     if (sub.expire > 0) {
@@ -586,6 +614,16 @@ void SubscriptionInfoCard::updateData() {
 }
 
 void SubscriptionInfoCard::applyTheme() {
+    if (Shadowlos::Chrome::ThemeActive()) {
+        // Shadowlos: the design library's strip and icons (ShadowlosTable.cpp).
+        const QString sheet = Shadowlos::Table::StripSheet();
+        if (styleSheet() != sheet)
+            setStyleSheet(sheet);
+        m_announceIcon->setPixmap(Shadowlos::Look::icon("info", m_iconSize).pixmap(QSize(m_iconSize, m_iconSize), devicePixelRatioF()));
+        m_btnPortal->setIcon(Shadowlos::Look::icon("telegram", m_iconSize, 2));
+        m_btnSupport->setIcon(Shadowlos::Look::icon("support", m_iconSize, 2));
+        return;
+    }
     const auto &tk = themeManager()->tokens;
     const QPalette pal = qApp->palette();
     QColor surface = pal.color(QPalette::Active, QPalette::Window);

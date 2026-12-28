@@ -48,6 +48,8 @@ track — no local branch tracks `upstream/*`.
 | Kill switch «Не пускать без VPN» | `feat(killswitch): «Не пускать без VPN» via upstream 1.4.7's guard` | Medium — `core/internal/guard` is copied as is from upstream 1.4.7 (only `backend_other.go`'s build tag became `!windows`, so Linux and macOS report unsupported); on a bump past 1.4.7 take upstream's package over ours. `core/main.go` dispatches `--guard` right after `selfupdate`. The GUI side is ours, not upstream's `KillSwitch.cpp`: `src/ui/shadowlos/ShadowlosKillSwitch.cpp` spawns `ThroneCore --guard`, writes one config line (LAN allowed, `throne-tun`, the TUN CIDRs from settings), keeps stdin open, respawns on FAIL/exit with backoff, closes stdin on switch off and in `prepare_exit`. Setting `shadowlos_kill_switch`; turning it on in a non-elevated app restarts it as administrator (`ExitReason::RestartElevated`). The switch row and the status card's problem line in `ShadowlosChrome.cpp`. |
 | «Отправить логи в поддержку» | `feat(support-logs): send the app's logs to support from the status card` + `feat(support-logs): one press sends, a popup says whether it went` | Low — all in our own `src/ui/shadowlos/ShadowlosSupportLogs.cpp` (no dialog: sends at once and shows a result popup; collects `logs/throne.log`, `throne.log.1` and the newest `crashed-*.log` via `Logging::LogDir()`, scrubs with `Shadowlos::Journal::Scrub`, POSTs with Sl-Sub to `/api/mobile/support-logs`, else saves a .txt on the Desktop). Hooks in `ShadowlosChrome.cpp`: a pill left of «Пауза» in the Logs tab corner (`installLogPause`) and an action in «Программа». |
 | App icon ShadowLos | `feat(ui): ShadowLos app icon for the exe, window and taskbar` | Low — `res/Throne.ico` (exe, from Ivan's set) and `res/public/ShadowLos.png` (alias `:/Throne/ShadowLos.png`); `Icon::GetTaskbarIcon` returns it unless custom icons are on, so the taskbar no longer follows the state (the tray icons still do). |
+| The design library's look (reskin) | `feat(ui): the design library's look for the main window, the server list and the popups` | Medium — the arrangement and every control stay as they were; only the look is the Android kit's (shadowlos-ui). Ours: `ShadowlosLook.cpp` (the tokens, Russian units «мс», «Мбит/с», «МБ», «ГБ», flags and glyph helpers), `ShadowlosTable.cpp` (the server list: row painter, header, row numbers, column widths by window width, the tariff strip's sheet), `ShadowlosSheet.cpp` (the 520 px sheet under the consent window and the error popup), `shadowlos.qss` rewritten in the tokens, `ShadowlosChrome.cpp` (power button, switches, pills, text tabs, «Вид» list, status card), the icons and `res/shadowlos/flags/` (rendered by `res/shadowlos/kit_assets.py` from the library's SVGs; the app has no QtSvg). All of it stands back while another theme is on (`Chrome::ThemeActive()`): upstream's painting shows and popups are message boxes. The risk is the hooks in upstream's list classes, listed under «Shadowlos desktop UI» below: three calls in `ProfilesTableFilterHeader.h`, the row roles in `ProfilesTableModel`, the themed sizes in `SubscriptionInfoCard.cpp`. The TUN «misbehaving» box in `mainwindow_profile_lifecycle.cpp` became `ErrorText::Ask` (Cancel is the default and Esc, Reset the main action). Dev only: `SHADOWLOS_UI_DEMO` also takes `consent` (the consent window) and, off Windows, `update`, `update-ready`, `update-busy` (the «Обновить» pill and its states) for screenshots |
+| Telegram among the checked services | `feat(check): Telegram among the checked services` | Low — one entry in `checkServices` (`core/internal/probe/servercheck.go`, `https://web.telegram.org/`, after WhatsApp) and the same name in `Configs::kCheckServices` (`Profile.h`), `ColServiceLast` one further in `ProfilesTableModel.h`, `tg=` in the dev journal's `server-check` line (`TestRunner.cpp`). `TestCheckServicesList` pins the list and its order: the list is the server list's columns and the journal's keys. A result saved before this has no Telegram verdict, so the dot is grey until the next check |
 
 ### Shadowlos provisioning
 
@@ -79,7 +81,9 @@ names are the contract between the two — change both together.
 
 ### Shadowlos desktop UI
 
-The look from the "Windows" page of the `Shadolos APK` Figma file. It is the default
+The arrangement from the "Windows" page of the `Shadolos APK` Figma file, in the look of the
+design library the Android app is built from (shadowlos-ui: its colours, PT Root UI, power
+button, switches, pills, tabs, table and sheets). It is the default
 theme ("Shadowlos" in Settings -> Theme); every install is switched to it once, gated by
 the `shadowlos_ui_revision` setting, and a user who picks another theme keeps it.
 
@@ -94,16 +98,36 @@ Almost all of it lives in files upstream will never have:
   cards at runtime by re-parenting the widgets uic made, so `mainwindow.ui` stays
   upstream's. Also the power button (a `StartStopButton` subclass that only repaints),
   the connected-row highlight, latency colours, and the dark Windows caption.
+- `src/ui/shadowlos/ShadowlosLook.cpp` — the library's tokens (`ShadowlosLook.hpp`; the sheet
+  uses the same values, change both together), the short Russian units, flags and glyphs.
+- `src/ui/shadowlos/ShadowlosTable.cpp` — the server list drawn as the library's table: the
+  rows (`RowDelegate`), the header with the service icons, the row numbers, the column widths
+  the design gives each window width (`FitColumns`), the tariff strip's sheet.
+- `src/ui/shadowlos/ShadowlosSheet.cpp` — the library's sheet as a frameless dialog over the
+  dimmed main window; the consent window and the error popup are built on it.
+- `res/shadowlos/kit_assets.py` — renders the icons, switches and `res/shadowlos/flags/` from
+  the library's SVGs and prints the flags' `.qrc` lines. Run it again when the library changes.
 
 Upstream-owned files carry only one-line hooks:
 
-- `CMakeLists.txt` — the two sources, `res/shadowlos.qrc`, and `SKIP_UNITY_BUILD_INCLUSION` for `ShadowlosChrome.cpp` (a unity batch-mate that defines `MW_INTERFACE` hides `Ui::MainWindow`)
-- `ThemeManager.cpp` — the `shadowlos` palette, its sheet path, and `ApplyThemeFont()`
+- `CMakeLists.txt` — the sources (`ShadowlosChrome`, `ShadowlosLook`, `ShadowlosTable`, `ShadowlosSheet`), `res/shadowlos.qrc`, and `SKIP_UNITY_BUILD_INCLUSION` for each of them (a unity batch-mate that defines `MW_INTERFACE` hides `Ui::MainWindow`)
+- `ThemeManager.cpp` — the `shadowlos` palette (the library's tokens), its sheet path, and `ApplyThemeFont()`
 - `mainwindow_setup.cpp` — `Shadowlos::Chrome::Install(this, ui)` right after
   `setupUi`, and `shadowlos` in `themeUsesDarkLog`
 - `mainwindow_view.cpp` — the `slVariableWidthMenus` early return in
-  `applyTopBarMetrics` (no `.ui` floor while `slCompactWindow`), `StatusLine()` around the three status-label `setText`s,
-  and `DataViewChanged` after the data view's `setHtml`
+  `applyTopBarMetrics` (no `.ui` floor while `slCompactWindow`), `StatusLine()` around the status-label `setText`s
+  (`SpeedLine()` around the speed label's: one line with the library's arrows while the theme is on),
+  `DataViewChanged` after the data view's `setHtml`, and in `refresh_proxy_list_column_size` the
+  result-column width block is skipped while the theme is on (`Table::FitColumns` sets the widths)
+- `mainwindow_log.cpp` — `setLogHighlighter` takes `Chrome::MakeLogHighlighter` while the theme is on
+- `ProfilesTableFilterHeader.h` — `Table::HeaderRowHeight` in `sizeHint`, `Table::PaintHeaderSection`
+  in `paintSection`, `Table::FilterInset` in `adjustPositions`
+- `ProfilesTableModel.h/.cpp` — the roles after `ProfileIdRole` (`ServerCheckedRole` … `ServiceStateRole`),
+  answered at the top of `data()`: what the row painter reads; a service column's name is also its
+  header's `ToolTipRole` (the standard hint over the icon)
+- `SubscriptionInfoCard.cpp` — the theme's sizes in `applyMetrics`, `setLinksCompact` and
+  `updateAnnouncementLayout`, the quota text in `updateData`, and an early return in `applyTheme`
+  (`Table::StripSheet()`, the library's icons); `applyMetrics` also runs on `themeChanged`
 - `DataViewHtmlGenerator.h` — `friend struct ShadowlosDataViewPeek` (the status card reads the panels)
 - `dialog_basic_settings.cpp` — the "Shadowlos" theme entry
 - `SettingsRepo.h/.cpp` — `shadowlos_ui_revision`, `shadowlos_simple_view` (before 1.0.13 the «Упрощённый вид» switch) and `shadowlos_view` (the three views, see the table). ShadowlosChrome also runs the group latency test once at startup, when the core is up.

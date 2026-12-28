@@ -151,20 +151,21 @@ static const QMap<QString, QPalette> &customThemePalettes() {
 
         // Shadowlos fork: the product theme. Sheet is res/shadowlos/shadowlos.qss.
         {
+            // The design library's tokens (include/ui/shadowlos/ShadowlosLook.hpp).
             QPalette shadowlos = buildThemePalette({
-                .window = "#0B0D0F", .windowText = "#FFFFFF",
-                .base = "#111517", .alternateBase = "#161A1D",
-                .text = "#FFFFFF",
-                .button = "#1A2023", .buttonText = "#FFFFFF",
+                .window = "#0A0B0D", .windowText = "#EFF2F5",
+                .base = "#121519", .alternateBase = "#1A1E23",
+                .text = "#EFF2F5",
+                .button = "#1A1E23", .buttonText = "#EFF2F5",
                 .brightText = "#FFFFFF",
-                .highlight = "#0072CC", .highlightedText = "#FFFFFF",
-                .link = "#33A5FF",
-                .tooltipBase = "#1A2023", .tooltipText = "#FFFFFF",
-                .placeholder = "#5E676E", .disabledText = "#5E676E",
+                .highlight = "#0066CC", .highlightedText = "#FFFFFF",
+                .link = "#3399FF",
+                .tooltipBase = "#1A1E23", .tooltipText = "#EFF2F5",
+                .placeholder = "#687382", .disabledText = "#687382",
             });
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
-            shadowlos.setColor(QPalette::Active, QPalette::Accent, QColor("#33A5FF"));
-            shadowlos.setColor(QPalette::Inactive, QPalette::Accent, QColor("#33A5FF"));
+            shadowlos.setColor(QPalette::Active, QPalette::Accent, QColor("#3399FF"));
+            shadowlos.setColor(QPalette::Inactive, QPalette::Accent, QColor("#3399FF"));
 #endif
             m["shadowlos"] = shadowlos;
         }

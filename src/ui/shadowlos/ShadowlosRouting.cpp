@@ -213,11 +213,15 @@ namespace Shadowlos::Routing {
             Configs::dataManager->routesRepo->Save(profile);
             settings()->Save();
         }
+        // The library's segmented control: a dark track (the sheet paints it), 28 px segments.
         auto *box = new QWidget(parent);
         box->setObjectName(QStringLiteral("slRouteSwitch"));
+        box->setAttribute(Qt::WA_StyledBackground, true);
+        box->setFixedHeight(36);
+        box->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         auto *row = new QHBoxLayout(box);
-        row->setContentsMargins(0, 0, 0, 0);
-        row->setSpacing(4);
+        row->setContentsMargins(4, 4, 4, 4);
+        row->setSpacing(2);
         auto *group = new QButtonGroup(box);
         group->setExclusive(false); // none checked while the user's own profile is active
 
@@ -234,6 +238,7 @@ namespace Shadowlos::Routing {
             button->setCheckable(true);
             button->setCursor(Qt::PointingHandCursor);
             button->setProperty("slRole", "segment");
+            button->setFixedHeight(28);
             group->addButton(button, item.mode);
             row->addWidget(button);
         }

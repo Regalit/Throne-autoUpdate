@@ -3,14 +3,23 @@
 #include "include/database/DatabaseManager.h"
 #include "include/database/SettingsRepo.h"
 #include "include/global/Utils.hpp"
+#include "include/ui/shadowlos/ShadowlosChrome.hpp"
+#include "include/ui/shadowlos/ShadowlosSheet.hpp"
 
+#include <QAbstractButton>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QFont>
+#include <QFrame>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPixmap>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QVBoxLayout>
 #include <QMutex>
 #include <QRegularExpression>
 #include <QStringList>
@@ -225,10 +234,140 @@ namespace Shadowlos::ErrorText {
         grid->addWidget(area, 1, 1, 1, 1);
     }
 
+    namespace {
+
+        constexpr char kButtonIndex[] = "slButtonIndex";
+
+        // The sheet's parts that only the error popup has: the warning sign's tile and the raw
+        // text's box (the library's tokens, ShadowlosLook.hpp).
+        const char *kSheetRules = R"(
+            QLabel#slErrorSign { background: #1A1E23; border-radius: 12px; }
+            QFrame#slErrorRawBox { background: #1A1E23; border: none; border-radius: 12px; }
+            QScrollArea#slErrorRaw, QScrollArea#slErrorRaw > QWidget > QWidget { background: transparent; border: none; }
+            QLabel#slErrorRawText {
+                color: #8792A1; font-size: 12px;
+                font-family: "PT Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo", monospace;
+            }
+        )";
+
+        // The library's sheet: the warning sign and the sentence, the raw text small in a box
+        // of its own (at most about eight lines, then it scrolls), the buttons.
+        QDialog *makeSheet(const QString &title, const QString &sentence, const QString &raw, const QStringList &buttons, QWidget *parent) {
+            auto *dialog = new QDialog(parent, Shadowlos::Sheet::Flags());
+            dialog->setWindowTitle(title);
+            auto *column = Shadowlos::Sheet::Install(dialog, QLatin1String(kSheetRules));
+            QWidget *card = column->parentWidget();
+
+            auto *head = new QHBoxLayout();
+            head->setSpacing(12);
+            auto *sign = new QLabel(card);
+            sign->setObjectName(QStringLiteral("slErrorSign"));
+            sign->setFixedSize(40, 40);
+            sign->setAlignment(Qt::AlignCenter);
+            {
+                const qreal ratio = qMax<qreal>(2.0, dialog->devicePixelRatioF());
+                const int side = qRound(24 * ratio);
+                QPixmap warning = QPixmap(QStringLiteral(":/shadowlos/icons/warning@2x.png"))
+                                      .scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                warning.setDevicePixelRatio(ratio);
+                sign->setPixmap(warning);
+            }
+            head->addWidget(sign, 0, Qt::AlignTop);
+            auto *text = new QLabel(sentence, card);
+            text->setObjectName(QStringLiteral("slErrorText"));
+            text->setProperty("slRole", "sheetText");
+            text->setTextFormat(Qt::PlainText);
+            text->setWordWrap(true);
+            text->setContentsMargins(0, 2, 0, 0);
+            head->addWidget(text, 1);
+            column->addLayout(head);
+
+            if (const QString rawText = raw.trimmed(); !rawText.isEmpty()) {
+                auto *box = new QFrame(card);
+                box->setObjectName(QStringLiteral("slErrorRawBox"));
+                auto *boxLayout = new QVBoxLayout(box);
+                boxLayout->setContentsMargins(12, 10, 4, 10);
+                auto *label = new QLabel(rawText);
+                label->setObjectName(QStringLiteral("slErrorRawText"));
+                label->setTextFormat(Qt::PlainText);
+                label->setWordWrap(true);
+                label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+                label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+                auto *area = new QScrollArea(box);
+                area->setObjectName(QStringLiteral("slErrorRaw"));
+                area->setFrameShape(QFrame::NoFrame);
+                area->setWidgetResizable(true);
+                area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+                area->setWidget(label);
+                boxLayout->addWidget(area);
+                column->addWidget(box);
+                // The label takes the sheet's rules only once it is polished inside it.
+                label->ensurePolished();
+                // 520 px card, 24 px margins, the box's 12 px at the left and 4 + 8 at the right.
+                constexpr int kTextWidth = 520 - 2 * 24 - 12 - 12;
+                const int line = label->fontMetrics().lineSpacing();
+                const int cap = line * 8;
+                const int needed = label->heightForWidth(kTextWidth);
+                const bool scrolls = needed > cap;
+                area->setVerticalScrollBarPolicy(scrolls ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff);
+                area->setFixedHeight(scrolls ? cap : qMax(needed, line));
+            }
+
+            column->addSpacing(8);
+            auto *row = new QHBoxLayout();
+            row->setSpacing(8);
+            for (int i = 0; i < buttons.size(); ++i) {
+                auto *button = Shadowlos::Sheet::MakeButton(buttons.at(i), i == buttons.size() - 1, card);
+                QObject::connect(button, &QPushButton::clicked, dialog, [dialog, i] { dialog->done(i); });
+                // Enter presses the first button of two (the careful one), the only one of one.
+                if (i == 0) button->setDefault(true);
+                row->addWidget(button, 1);
+            }
+            column->addLayout(row);
+            Shadowlos::Sheet::Place(dialog);
+            return dialog;
+        }
+
+        // Another theme: the message box, as before the sheet.
+        QDialog *makeMessageBox(const QString &title, const QString &sentence, const QString &raw, const QStringList &buttons, QWidget *parent) {
+            auto *box = new QMessageBox(QMessageBox::Warning, title, sentence, QMessageBox::NoButton, parent);
+            for (int i = 0; i < buttons.size(); ++i) {
+                QAbstractButton *button = box->addButton(buttons.at(i), QMessageBox::ActionRole);
+                // exec() of a box with buttons of its own gives no index: Ask reads this one.
+                button->setProperty(kButtonIndex, i);
+                if (i == 0) {
+                    box->setDefaultButton(qobject_cast<QPushButton *>(button));
+                    box->setEscapeButton(button);
+                }
+            }
+            AttachRaw(box, raw);
+            return box;
+        }
+
+    } // namespace
+
+    QDialog *MakeBox(const QString &title, const QString &sentence, const QString &raw, const QStringList &buttons, QWidget *parent) {
+        const QStringList labels = buttons.isEmpty() ? QStringList{QStringLiteral("OK")} : buttons;
+        return Shadowlos::Chrome::ThemeActive() ? makeSheet(title, sentence, raw, labels, parent)
+                                                : makeMessageBox(title, sentence, raw, labels, parent);
+    }
+
+    int Ask(const QString &title, const QString &sentence, const QString &raw, const QStringList &buttons) {
+        QDialog *box = MakeBox(title, sentence, raw, buttons, GetMessageBoxParent());
+        auto *messageBox = qobject_cast<QMessageBox *>(box);
+        // The sheet stands over a dimmed window; a message box does not.
+        if (messageBox == nullptr) Shadowlos::Sheet::Dim(box);
+        int pressed = box->exec();
+        if (messageBox != nullptr) {
+            const QAbstractButton *clicked = messageBox->clickedButton();
+            pressed = clicked != nullptr ? clicked->property(kButtonIndex).toInt() : 0;
+        }
+        delete box;
+        return pressed;
+    }
+
     int ShowError(const QString &title, const QString &sentence, const QString &raw) {
-        QMessageBox box(QMessageBox::Warning, title, sentence, QMessageBox::Ok, GetMessageBoxParent());
-        AttachRaw(&box, raw);
-        return box.exec();
+        return Ask(title, sentence, raw, {});
     }
 
     QString ConnectFallback() {

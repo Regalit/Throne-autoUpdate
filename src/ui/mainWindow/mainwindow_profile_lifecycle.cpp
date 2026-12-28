@@ -388,23 +388,11 @@ void MainWindow::profile_start(int _id) {
                 const QString advice = known ? Shadowlos::ErrorText::Sentence(error)
                                              : tr("Could not turn on TUN mode. Press Reset to restart the core, then connect again.");
                 runOnUiThread([=, this] {
-
-                    QMessageBox msg(
-                        QMessageBox::Information,
-                        tr("Tun device misbehaving"),
-                        advice,
-                        QMessageBox::NoButton,
-                        this
-                    );
-                    auto reset = msg.addButton(tr("Reset"), QMessageBox::ActionRole);
-                    auto cancel = msg.addButton(tr("Cancel"), QMessageBox::ActionRole);
-
-                    msg.setDefaultButton(cancel);
-                    msg.setEscapeButton(cancel);
-                    Shadowlos::ErrorText::AttachRaw(&msg, error);
-
-                    msg.exec();
-                    if (msg.clickedButton() == reset) {
+                    // Shadowlos: the app's own popup (ErrorText::Ask); Cancel is the default
+                    // and what Esc presses, Reset the main action.
+                    const int pressed = Shadowlos::ErrorText::Ask(tr("Tun device misbehaving"), advice, error,
+                                                                  {tr("Cancel"), tr("Reset")});
+                    if (pressed == 1) {
                         RestartCore();
                     }
                 });

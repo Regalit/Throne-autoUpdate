@@ -1,15 +1,19 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
+class QDialog;
 class QMessageBox;
+class QWidget;
 
 // Raw core errors (sing-box, xray, Qt network) in Russian for the user. The raw text cannot be
 // translated word for word, so the common causes are recognised by their wording and the rest
 // fall back to a generic sentence. Each cause has a full sentence that says what to do (the
 // popup, the tooltip) and a short form of about 50 characters (the status card's line).
 // Popups show the raw text small under the sentence, in a height-capped area; the log and the
-// journal keep it in English as it was.
+// journal keep it in English as it was. While the Shadowlos theme is on, a popup is the design
+// library's sheet (ShadowlosSheet.cpp); under another theme it is a message box.
 namespace Shadowlos::ErrorText {
 
     enum class Kind {
@@ -47,6 +51,15 @@ namespace Shadowlos::ErrorText {
 
     // A modal warning: [sentence], then [raw] small under it (see AttachRaw).
     int ShowError(const QString &title, const QString &sentence, const QString &raw);
+
+    // The same with buttons of the caller's: one or two labels, left to right. The last one is
+    // the main action (filled on the sheet); the first is what Esc and Enter press when there
+    // are two. Returns the index of the pressed one.
+    int Ask(const QString &title, const QString &sentence, const QString &raw, const QStringList &buttons);
+
+    // The popup itself, not shown yet, for a caller that shows it without waiting for the
+    // answer (the dev screenshots). No buttons given: a lone «OK».
+    QDialog *MakeBox(const QString &title, const QString &sentence, const QString &raw, const QStringList &buttons, QWidget *parent);
 
     // The generic sentence of a failed connect, its short form, and the popup's title.
     QString ConnectFallback();

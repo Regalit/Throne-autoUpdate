@@ -4,7 +4,11 @@
 #include <QtGlobal>
 
 class QMainWindow;
+class QTextDocument;
 class DataViewHtmlGenerator;
+namespace Qv2ray::ui {
+    class SyntaxHighlighter;
+}
 namespace Ui {
     class MainWindow;
 }
@@ -52,6 +56,14 @@ namespace Shadowlos::Chrome {
 
     // The status card is a single line; the texts it shows are written for two.
     QString StatusLine(const QString &text);
+    // The bottom bar's traffic speed, from upstream's «Proxy: … / Direct: …» pair: while the
+    // theme is on, one rich-text line with the library's arrows and the app's short units;
+    // under another theme, StatusLine().
+    QString SpeedLine(const QString &text);
+
+    // The log's highlighter while the theme is on: the library's colours for hosts, errors and
+    // warnings on grey lines. The caller owns it, as upstream's.
+    Qv2ray::ui::SyntaxHighlighter *MakeLogHighlighter(QTextDocument *document);
 
     // The data view's panels (tests, downloads, the restart notice) changed: the status card
     // shows them in plain words. Called from MainWindow::UpdateDataView on the UI thread.

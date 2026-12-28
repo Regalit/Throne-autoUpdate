@@ -12,6 +12,7 @@
 #include <QScrollBar>
 #include <QToolButton>
 
+#include "include/ui/shadowlos/ShadowlosTable.hpp"
 #include "include/ui/utils/ProfilesTableModel.h"
 #include "include/ui/widget/SubscriptionInfoCard.hpp"
 
@@ -92,6 +93,8 @@ public:
 
     QSize sizeHint() const override {
         QSize s = QHeaderView::sizeHint();
+        // Shadowlos: the theme's title row has its own height.
+        if (const int row = Shadowlos::Table::HeaderRowHeight(this); row > 0) s.setHeight(row);
         if (m_filtersVisible) {
             s.setHeight(s.height() + 32);
         }
@@ -104,7 +107,10 @@ public:
 protected:
     void paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const override {
         const int bandHeight = m_subCard->isHidden() ? 0 : m_subCard->height();
-        QHeaderView::paintSection(painter, rect.adjusted(0, bandHeight, 0, 0), logicalIndex);
+        const QRect below = rect.adjusted(0, bandHeight, 0, 0);
+        // Shadowlos: the theme draws the header itself.
+        if (Shadowlos::Table::PaintHeaderSection(this, painter, below, logicalIndex)) return;
+        QHeaderView::paintSection(painter, below, logicalIndex);
     }
 
     void updateGeometries() override {
@@ -185,7 +191,9 @@ public slots:
         const int topPos = height() - editHeight - 4;
 
         auto place = [&](QLineEdit *edit, int section) {
-            edit->setGeometry(sectionViewportPosition(section) + 2, topPos, sectionSize(section) - 4, editHeight);
+            // Shadowlos: the theme's first column also holds the row number.
+            const int inset = Shadowlos::Table::FilterInset(this, section);
+            edit->setGeometry(sectionViewportPosition(section) + 2 + inset, topPos, sectionSize(section) - 4 - inset, editHeight);
         };
         place(type_filter, ProfilesTableModel::ColType);
         place(address_filter, ProfilesTableModel::ColAddress);

@@ -3,6 +3,9 @@
 #include "include/database/DatabaseManager.h"
 #include "include/database/SettingsRepo.h"
 #include "include/global/Logger.hpp"
+#include "include/ui/shadowlos/ShadowlosChrome.hpp"
+#include "include/ui/shadowlos/ShadowlosLook.hpp"
+#include "include/ui/shadowlos/ShadowlosSheet.hpp"
 
 #include <QAction>
 #include <QDialog>
@@ -12,10 +15,14 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPen>
 #include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScrollArea>
 #include <QStyle>
 #include <QTextBrowser>
 #include <QTimer>
@@ -73,38 +80,29 @@ namespace Shadowlos::Journal {
 
         // ── the window ───────────────────────────────────────────────────────
 
+        // The window is the design library's sheet (ShadowlosSheet.cpp); these are the parts
+        // only it has, in the library's tokens.
         const char *kSheet = R"(
-            QFrame#slConsentCard { background: #1c2128; border: 1px solid #2c3440; border-radius: 16px; }
-            QLabel { color: #b4bcc6; font-size: 14px; background: transparent; }
-            QLabel#slConsentTitle { color: #e8eaed; font-size: 21px; font-weight: 600; }
-            QFrame#slConsentGets, QFrame#slConsentBox { background: #161b21; border: 1px solid #262e38; border-radius: 12px; }
-            QLabel#slConsentGetsTitle { color: #8a929c; font-size: 12.5px; }
-            QLabel[slRole="name"] { color: #e8eaed; font-weight: 500; }
-            QLabel[slRole="value"] { color: #8a929c; }
-            QLabel#slConsentDot { border-radius: 4px; background: transparent; }
-            QLabel#slConsentDot[slLevel="ok"] { background: #3ccf6e; }
-            QLabel#slConsentDot[slLevel="warn"] { background: #e3b341; }
-            QLabel#slConsentDot[slLevel="bad"] { background: #e5534b; }
-            QPushButton#slConsentMore { color: #7fb2ff; font-size: 13.5px; border: none; background: transparent; text-align: left; padding: 2px 0; }
-            QPushButton#slConsentNo, QPushButton#slConsentYes { border: none; border-radius: 10px; padding: 11px 0; font-weight: 600; font-size: 14.5px; }
-            QPushButton#slConsentNo { background: #262d36; color: #cfd3d8; }
-            QPushButton#slConsentNo:hover { background: #2e3640; }
-            QPushButton#slConsentYes { background: #2f8cff; color: #ffffff; }
-            QPushButton#slConsentYes:hover { background: #4198ff; }
-            QLabel#slConsentNote { color: #7d8590; font-size: 12px; }
-            QPushButton#slConsentPolicy { color: #7d8590; font-size: 12px; border: none; background: transparent; padding: 0; text-decoration: underline; }
-            QPushButton#slConsentPolicy:hover { color: #a3abb5; }
+            QLabel[slRole="name"] { color: #EFF2F5; font-size: 15px; }
+            QLabel[slRole="value"] { color: #8792A1; font-size: 15px; }
+            QLabel#slConsentDot { border-radius: 3px; background: transparent; }
+            QLabel#slConsentDot[slLevel="ok"] { background: #66D68B; }
+            QLabel#slConsentDot[slLevel="warn"] { background: #FFCD57; }
+            QLabel#slConsentDot[slLevel="bad"] { background: #FF6B72; }
+            QPushButton#slConsentPolicy { color: #8792A1; font-size: 13px; border: none; background: transparent; padding: 0; text-decoration: underline; }
+            QPushButton#slConsentPolicy:hover, QPushButton#slConsentPolicy:focus { color: #EFF2F5; }
+            QScrollArea#slConsentBoxArea, QScrollArea#slConsentBoxArea > QWidget > QWidget { background: transparent; border: none; }
         )";
 
         // consent-text.html, the box under «Какие данные мы собираем».
         QString boxHtml() {
-            const QString li = QStringLiteral("<li style=\"margin-bottom:6px\"><span style=\"color:#e8eaed\">%1</span>%2</li>");
+            const QString li = QStringLiteral("<li style=\"margin-bottom:6px\"><span style=\"color:#EFF2F5\">%1</span>%2</li>");
             const auto ex = [](const char *text) {
-                return QStringLiteral("<br><span style=\"color:#8a929c;font-size:12.5px\">") + QString::fromUtf8(text) + QStringLiteral("</span>");
+                return QStringLiteral("<br><span style=\"color:#8792A1;font-size:12px\">") + QString::fromUtf8(text) + QStringLiteral("</span>");
             };
             const QString ul = QStringLiteral("<ul style=\"margin:0 0 6px 0;-qt-list-indent:1\">");
-            const QString h3 = QStringLiteral("<p style=\"color:#e8eaed;font-weight:600;margin:4px 0\">%1</p>");
-            QString html = QStringLiteral("<div style=\"font-size:13px;color:#b4bcc6\">");
+            const QString h3 = QStringLiteral("<p style=\"color:#EFF2F5;font-weight:500;margin:4px 0\">%1</p>");
+            QString html = QStringLiteral("<div style=\"font-size:13px;color:#EFF2F5\">");
             html += h3.arg(QStringLiteral("Что отправляется и зачем")) + ul;
             html += li.arg(QStringLiteral("Сервисы из списка режима «Удобный» (сайты и приложения), которые у вас не открылись."),
                            ex("Проверяем, не блокирует ли их само включение VPN, и настраиваем по ним режим «Удобный»."));
@@ -118,7 +116,7 @@ namespace Shadowlos::Journal {
             html += QStringLiteral("<li style=\"margin-bottom:6px\">Имя, контакты, переписка и другие личные данные") +
                     ex("У нас и так нет к этому доступа: всё зашифровано. Пишем на всякий случай, чтобы вы не волновались.") +
                     QStringLiteral("</li></ul>");
-            html += QStringLiteral("<p style=\"color:#8a929c;font-size:12.5px;margin:0\">Данные отправляются анонимно, раз в день.</p></div>");
+            html += QStringLiteral("<p style=\"color:#8792A1;font-size:12px;margin:0\">Данные отправляются анонимно, раз в день.</p></div>");
             return html;
         }
 
@@ -136,10 +134,10 @@ namespace Shadowlos::Journal {
             static const QRegularExpression bold(QStringLiteral("\\*\\*(.+?)\\*\\*"));
             const auto inlineHtml = [](const QString &text) {
                 QString t = text.toHtmlEscaped();
-                t.replace(bold, QStringLiteral("<span style=\"color:#e8eaed;font-weight:600\">\\1</span>"));
+                t.replace(bold, QStringLiteral("<span style=\"color:#EFF2F5;font-weight:500\">\\1</span>"));
                 return t;
             };
-            QString html = QStringLiteral("<div style=\"font-size:13.5px;color:#b4bcc6\">");
+            QString html = QStringLiteral("<div style=\"font-size:14px;color:#8792A1\">");
             bool inList = false;
             const auto closeList = [&html, &inList] {
                 if (inList) html += QStringLiteral("</ul>");
@@ -151,11 +149,11 @@ namespace Shadowlos::Journal {
                     closeList();
                 } else if (line.startsWith(QLatin1String("## "))) {
                     closeList();
-                    html += QStringLiteral("<p style=\"color:#e8eaed;font-size:15px;font-weight:600;margin:16px 0 6px 0\">%1</p>")
+                    html += QStringLiteral("<p style=\"color:#EFF2F5;font-size:15px;font-weight:500;margin:16px 0 6px 0\">%1</p>")
                                 .arg(inlineHtml(line.mid(3)));
                 } else if (line.startsWith(QLatin1String("# "))) {
                     closeList();
-                    html += QStringLiteral("<p style=\"color:#e8eaed;font-size:19px;font-weight:600;margin:0 0 10px 0\">%1</p>")
+                    html += QStringLiteral("<p style=\"color:#EFF2F5;font-size:20px;font-weight:500;margin:0 0 10px 0\">%1</p>")
                                 .arg(inlineHtml(line.mid(2)));
                 } else if (line.startsWith(QLatin1String("- "))) {
                     if (!inList) html += QStringLiteral("<ul style=\"margin:0 0 8px 0;-qt-list-indent:1\">");
@@ -171,10 +169,11 @@ namespace Shadowlos::Journal {
         }
 
         const char *kPolicySheet = R"(
-            QFrame#slPolicyCard { background: #1c2128; border: 1px solid #2c3440; border-radius: 16px; }
-            QTextBrowser#slPolicyText { background: transparent; border: none; color: #b4bcc6; }
-            QPushButton#slPolicyClose { border: none; border-radius: 10px; padding: 10px 26px; font-weight: 600; font-size: 14px; background: #262d36; color: #cfd3d8; }
-            QPushButton#slPolicyClose:hover { background: #2e3640; }
+            QFrame#slPolicyCard { background: #121519; border: 1px solid #2F343D; border-radius: 32px; }
+            QTextBrowser#slPolicyText { background: transparent; border: none; color: #8792A1; }
+            QPushButton#slPolicyClose { border: none; border-radius: 16px; padding: 12px 28px; font-weight: 500; font-size: 15px; background: #1A1E23; color: #EFF2F5; }
+            QPushButton#slPolicyClose:hover { background: #23282F; }
+            QPushButton#slPolicyClose:pressed { background: #2F343D; }
         )";
 
         // Read-only and scrollable; «Закрыть» (or Esc) closes it. Window-modal over its parent.
@@ -192,7 +191,7 @@ namespace Shadowlos::Journal {
                 card->setObjectName(QStringLiteral("slPolicyCard"));
                 outer->addWidget(card);
                 auto *v = new QVBoxLayout(card);
-                v->setContentsMargins(26, 22, 18, 18);
+                v->setContentsMargins(24, 24, 16, 20);
                 v->setSpacing(12);
                 auto *text = new QTextBrowser(card);
                 text->setObjectName(QStringLiteral("slPolicyText"));
@@ -229,76 +228,135 @@ namespace Shadowlos::Journal {
             }
         };
 
-        // Dims the main window while the window is open, and follows its size.
-        class Dim : public QWidget {
+        // «Какие данные мы собираем»: the library's text link with its chevron, down while the
+        // list is closed and up while it is open.
+        class MoreLink final : public QPushButton {
         public:
-            explicit Dim(QWidget *window) : QWidget(window) {
-                setAttribute(Qt::WA_TransparentForMouseEvents, false);
-                setStyleSheet(QStringLiteral("background: rgba(0, 0, 0, 150);"));
-                setAttribute(Qt::WA_StyledBackground, true);
-                setGeometry(window->rect());
-                window->installEventFilter(this);
-                raise();
-                show();
+            explicit MoreLink(QWidget *parent) : QPushButton(parent) {
+                setText(QStringLiteral("Какие данные мы собираем"));
+                setAccessibleName(text());
+                setCursor(Qt::PointingHandCursor);
+                setAutoDefault(false);
+                setFlat(true);
+                setFocusPolicy(Qt::TabFocus);
+                setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
             }
 
-        protected:
-            bool eventFilter(QObject *obj, QEvent *event) override {
-                if (event->type() == QEvent::Resize && obj == parentWidget()) setGeometry(parentWidget()->rect());
-                return false;
+            void setOpen(bool open) {
+                m_open = open;
+                update();
             }
+
+            QSize sizeHint() const override {
+                const QFontMetrics fm(Shadowlos::Look::font(15, 500));
+                return {fm.horizontalAdvance(text()) + kGap + kChevron, qMax(20, fm.height())};
+            }
+
+            QSize minimumSizeHint() const override { return sizeHint(); }
+
+        protected:
+            void paintEvent(QPaintEvent *) override {
+                namespace L = Shadowlos::Look;
+                QPainter p(this);
+                p.setRenderHint(QPainter::Antialiasing, true);
+                const QFont font = L::font(15, 500);
+                const QColor color = L::color(L::Accent);
+                p.setFont(font);
+                p.setPen(color);
+                const int textWidth = QFontMetrics(font).horizontalAdvance(text());
+                p.drawText(QRect(0, 0, textWidth, height()), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text());
+                if (hasFocus() || underMouse()) {
+                    const int y = (height() + QFontMetrics(font).ascent()) / 2 + 1;
+                    p.setPen(QPen(color, 1));
+                    p.drawLine(QPointF(0, y + 0.5), QPointF(textWidth, y + 0.5));
+                }
+                // The library's chevron_right_16 turned down (up while open): a 16-unit box.
+                const QRectF box(textWidth + kGap, (height() - kChevron) / 2.0, kChevron, kChevron);
+                QPainterPath chevron;
+                if (m_open) {
+                    chevron.moveTo(box.left() + 2.83, box.top() + 9.92);
+                    chevron.lineTo(box.left() + 8, box.top() + 4.75);
+                    chevron.lineTo(box.left() + 13.17, box.top() + 9.92);
+                } else {
+                    chevron.moveTo(box.left() + 2.83, box.top() + 6.08);
+                    chevron.lineTo(box.left() + 8, box.top() + 11.25);
+                    chevron.lineTo(box.left() + 13.17, box.top() + 6.08);
+                }
+                p.setPen(QPen(color, 1.66, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(Qt::NoBrush);
+                p.drawPath(chevron);
+            }
+
+            void enterEvent(QEnterEvent *event) override {
+                QPushButton::enterEvent(event);
+                update();
+            }
+
+            void leaveEvent(QEvent *event) override {
+                QPushButton::leaveEvent(event);
+                update();
+            }
+
+        private:
+            static constexpr int kGap = 4, kChevron = 16;
+            bool m_open = false;
         };
 
         class ConsentDialog : public QDialog {
         public:
             ConsentDialog(QWidget *window, std::function<void(bool yes)> answered)
-                : QDialog(window, Qt::Dialog | Qt::FramelessWindowHint), answered_(std::move(answered)) {
-                setAttribute(Qt::WA_TranslucentBackground, true);
+                : QDialog(window, Shadowlos::Sheet::Flags()), answered_(std::move(answered)) {
                 setAttribute(Qt::WA_DeleteOnClose, true);
                 setWindowModality(Qt::WindowModal);
                 setWindowTitle(QStringLiteral("Помогите улучшить обход блокировок"));
-                setStyleSheet(QLatin1String(kSheet));
-                auto *outer = new QVBoxLayout(this);
-                outer->setContentsMargins(0, 0, 0, 0);
-                auto *card = new QFrame(this);
-                card->setObjectName(QStringLiteral("slConsentCard"));
-                card->setFixedWidth(520);
-                outer->addWidget(card);
-                auto *v = new QVBoxLayout(card);
-                v->setContentsMargins(28, 26, 28, 22);
-                v->setSpacing(0);
+                // The library's sheet: the title, the lead, what the user gets, the list of what
+                // is sent, the two buttons and the notes, 16 px apart.
+                auto *v = Shadowlos::Sheet::Install(this, QLatin1String(kSheet));
+                QWidget *card = v->parentWidget();
 
                 auto *title = new QLabel(QStringLiteral("Помогите улучшить обход блокировок"), card);
                 title->setObjectName(QStringLiteral("slConsentTitle"));
+                title->setProperty("slRole", "sheetTitle");
                 v->addWidget(title);
-                v->addSpacing(10);
                 auto *lead = new QLabel(QStringLiteral("Разрешите отправлять анонимные данные о сервисах, которые у вас не открываются, и об ошибках. "
                                                        "По ним мы настраиваем режим «Удобный» и улучшаем обход для вашего региона."), card);
                 lead->setWordWrap(true);
                 v->addWidget(lead);
-                v->addSpacing(16);
 
+                // «Взамен вы увидите в приложении»: three rows, a hairline between them.
                 auto *gets = new QFrame(card);
                 gets->setObjectName(QStringLiteral("slConsentGets"));
+                gets->setProperty("slRole", "sheetBox");
                 auto *g = new QVBoxLayout(gets);
-                g->setContentsMargins(14, 12, 14, 12);
-                g->setSpacing(8);
+                g->setContentsMargins(16, 12, 16, 0);
+                g->setSpacing(0);
                 auto *getsTitle = new QLabel(QStringLiteral("Взамен вы увидите в приложении:"), gets);
                 getsTitle->setObjectName(QStringLiteral("slConsentGetsTitle"));
+                getsTitle->setProperty("slRole", "sheetNote");
                 g->addWidget(getsTitle);
                 const auto row = [gets, g](const QString &name, QLabel **value, QLabel **dot) {
+                    // A hairline above every row but the first (the caption is the layout's first item).
+                    if (g->count() > 1) {
+                        auto *hairline = new QFrame(gets);
+                        hairline->setProperty("slRole", "sheetLine");
+                        hairline->setFixedHeight(1);
+                        g->addWidget(hairline);
+                    }
                     auto *line = new QHBoxLayout();
+                    line->setContentsMargins(0, 12, 0, 12);
+                    line->setSpacing(0);
                     auto *n = new QLabel(name, gets);
                     n->setProperty("slRole", "name");
                     line->addWidget(n);
+                    line->addSpacing(12);
                     line->addStretch(1);
                     if (dot != nullptr) {
                         *dot = new QLabel(gets);
                         (*dot)->setObjectName(QStringLiteral("slConsentDot"));
-                        (*dot)->setFixedSize(8, 8);
+                        (*dot)->setFixedSize(6, 6);
                         (*dot)->hide();
                         line->addWidget(*dot, 0, Qt::AlignVCenter);
-                        line->addSpacing(6);
+                        line->addSpacing(8);
                     }
                     *value = new QLabel(gets);
                     (*value)->setProperty("slRole", "value");
@@ -309,67 +367,64 @@ namespace Shadowlos::Journal {
                 row(QStringLiteral("Провайдер"), &provider_, nullptr);
                 row(QStringLiteral("Блокировки в вашей сети"), &blocking_, &dot_);
                 v->addWidget(gets);
-                v->addSpacing(14);
 
-                more_ = new QPushButton(card);
+                more_ = new MoreLink(card);
                 more_->setObjectName(QStringLiteral("slConsentMore"));
-                more_->setAccessibleName(QStringLiteral("Какие данные мы собираем"));
-                more_->setCursor(Qt::PointingHandCursor);
-                more_->setAutoDefault(false);
-                more_->setFocusPolicy(Qt::TabFocus);
                 v->addWidget(more_, 0, Qt::AlignLeft);
                 box_ = new QFrame(card);
                 box_->setObjectName(QStringLiteral("slConsentBox"));
+                box_->setProperty("slRole", "sheetBox");
                 auto *b = new QVBoxLayout(box_);
-                b->setContentsMargins(14, 12, 14, 12);
-                auto *text = new QLabel(boxHtml(), box_);
-                text->setTextFormat(Qt::RichText);
-                text->setWordWrap(true);
-                b->addWidget(text);
+                b->setContentsMargins(16, 12, kBoxRight, 12);
+                // In an area of its own: on a small screen the list scrolls, the buttons stay.
+                boxText_ = new QLabel(boxHtml());
+                boxText_->setTextFormat(Qt::RichText);
+                boxText_->setWordWrap(true);
+                boxText_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+                boxText_->setContentsMargins(0, 0, 12, 0);
+                boxArea_ = new QScrollArea(box_);
+                boxArea_->setObjectName(QStringLiteral("slConsentBoxArea"));
+                boxArea_->setFrameShape(QFrame::NoFrame);
+                boxArea_->setWidgetResizable(true);
+                boxArea_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+                boxArea_->setWidget(boxText_);
+                b->addWidget(boxArea_);
                 box_->hide();
-                v->addSpacing(8);
                 v->addWidget(box_);
                 setMore(false);
                 connect(more_, &QPushButton::clicked, this, [this] { setMore(box_->isHidden()); });
 
-                v->addSpacing(18);
+                v->addSpacing(8);
                 auto *buttons = new QHBoxLayout();
-                buttons->setSpacing(10);
-                auto *no = new QPushButton(QStringLiteral("Нет"), card);
+                buttons->setSpacing(8);
+                auto *no = Shadowlos::Sheet::MakeButton(QStringLiteral("Нет"), false, card);
                 no->setObjectName(QStringLiteral("slConsentNo"));
-                no->setAutoDefault(false);
-                no->setCursor(Qt::PointingHandCursor);
-                auto *yes = new QPushButton(QStringLiteral("Да, разрешить"), card);
-                yes->setObjectName(QStringLiteral("slConsentYes"));
                 // Primary in look only: never the default, so Enter answers nothing.
+                auto *yes = Shadowlos::Sheet::MakeButton(QStringLiteral("Да, разрешить"), true, card);
+                yes->setObjectName(QStringLiteral("slConsentYes"));
                 yes->setDefault(false);
-                yes->setAutoDefault(false);
-                no->setFocusPolicy(Qt::TabFocus);
-                yes->setFocusPolicy(Qt::TabFocus);
-                yes->setCursor(Qt::PointingHandCursor);
                 buttons->addWidget(no, 1);
                 buttons->addWidget(yes, 1);
                 v->addLayout(buttons);
-                v->addSpacing(10);
+                auto *notes = new QVBoxLayout();
+                notes->setSpacing(4);
                 auto *note = new QLabel(QStringLiteral("Можно изменить позже в «Улучшение обхода»"), card);
                 note->setObjectName(QStringLiteral("slConsentNote"));
+                note->setProperty("slRole", "sheetNote");
                 note->setAlignment(Qt::AlignHCenter);
-                v->addWidget(note);
+                notes->addWidget(note);
                 // The policy: opens on top and answers nothing (not one of the guarded buttons).
-                v->addSpacing(6);
                 auto *policy = new QPushButton(QStringLiteral("Политика конфиденциальности"), card);
                 policy->setObjectName(QStringLiteral("slConsentPolicy"));
                 policy->setCursor(Qt::PointingHandCursor);
                 policy->setDefault(false);
                 policy->setAutoDefault(false);
                 policy->setFocusPolicy(Qt::TabFocus);
-                v->addWidget(policy, 0, Qt::AlignHCenter);
+                notes->addWidget(policy, 0, Qt::AlignHCenter);
+                v->addLayout(notes);
                 connect(policy, &QPushButton::clicked, this, [this] { ShowPrivacyPolicy(this); });
                 connect(no, &QPushButton::clicked, this, [this] { finish(false); });
                 connect(yes, &QPushButton::clicked, this, [this] { finish(true); });
-                // Focus on the card, not on a button.
-                card->setFocusPolicy(Qt::StrongFocus);
-                card->setFocus();
                 // Nothing answers in the first second (a click or key meant for the window below).
                 buttons_ = {no, yes};
                 for (QPushButton *b : buttons_) b->setAttribute(Qt::WA_TransparentForMouseEvents, true);
@@ -388,19 +443,7 @@ namespace Shadowlos::Journal {
             }
 
             // Centred over the main window, kept on its screen.
-            void place() {
-                adjustSize();
-                QWidget *w = parentWidget();
-                if (w == nullptr) return;
-                QRect r(QPoint(0, 0), size());
-                r.moveCenter(w->frameGeometry().center());
-                if (const QScreen *screen = w->screen()) {
-                    const QRect area = screen->availableGeometry();
-                    r.moveLeft(qBound(area.left(), r.left(), qMax(area.left(), area.right() - r.width())));
-                    r.moveTop(qBound(area.top(), r.top(), qMax(area.top(), area.bottom() - r.height())));
-                }
-                move(r.topLeft());
-            }
+            void place() { Shadowlos::Sheet::Place(this); }
 
             // Esc and Alt+F4 are no way out: a button must be pressed.
             void reject() override {}
@@ -414,10 +457,26 @@ namespace Shadowlos::Journal {
 
         private:
             void setMore(bool open) {
-                more_->setText(QStringLiteral("Какие данные мы собираем ") + (open ? QStringLiteral("⌃") : QStringLiteral("⌄")));
+                more_->setOpen(open);
+                if (open) {
+                    // As tall as the list at the box's width, or as the screen leaves room for.
+                    boxText_->ensurePolished();
+                    const int closed = layout()->totalHeightForWidth(layout()->sizeHint().width());
+                    // The card's 16 px before the box and the box's own 12 px above and below.
+                    const int room = Shadowlos::Sheet::RoomBelow(this, closed) - 16 - 2 * 12;
+                    // QLabel::heightForWidth takes the label's width, its own margins included.
+                    const int width = 520 - 2 * 24 - 16 - kBoxRight;
+                    const int needed = boxText_->heightForWidth(width) + 2;
+                    const bool scrolls = needed > room;
+                    boxArea_->setVerticalScrollBarPolicy(scrolls ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff);
+                    boxArea_->setFixedHeight(scrolls ? qMax(room, 120) : needed);
+                }
                 box_->setVisible(open);
                 place();
             }
+
+            // The list's right margin is small: the scroll bar, when there is one, stands there.
+            static constexpr int kBoxRight = 4;
 
             // What the user gets, from what geo and the census know now.
             void refresh() {
@@ -445,8 +504,10 @@ namespace Shadowlos::Journal {
 
             std::function<void(bool)> answered_;
             QLabel *region_ = nullptr, *provider_ = nullptr, *blocking_ = nullptr, *dot_ = nullptr;
-            QPushButton *more_ = nullptr;
+            MoreLink *more_ = nullptr;
             QFrame *box_ = nullptr;
+            QScrollArea *boxArea_ = nullptr;
+            QLabel *boxText_ = nullptr;
             QList<QPushButton *> buttons_;
             bool armed_ = false;
         };
@@ -471,9 +532,14 @@ namespace Shadowlos::Journal {
             return Configs::dataManager->settingsRepo.get();
         }
 
+        bool demoConsent() {
+            return Shadowlos::Chrome::UiDemo().split(QLatin1Char(',')).contains(QStringLiteral("consent"));
+        }
+
         bool askNow() {
-            // Dev: never asked, on by default (ShadowlosTelemetry.cpp Install, Ivan 27.12).
-            if (SHADOWLOS_DEV) return false;
+            // Dev: never asked, on by default (ShadowlosTelemetry.cpp Install, Ivan 27.12). The
+            // dev screenshots show the window with the «consent» token (never set in prod).
+            if (SHADOWLOS_DEV) return !st().askedThisRun && st().fullView && demoConsent();
             const auto *set = settings();
             return shouldAsk(set->shadowlos_consent, set->shadowlos_consent_version, QStringLiteral(NKR_VERSION), st().fullView,
                              st().askedThisRun);
@@ -489,7 +555,6 @@ namespace Shadowlos::Journal {
             if (s.dialog || !askNow() || !windowShown()) return;
             s.askedThisRun = true;
             QWidget *w = s.window;
-            auto *dim = new Dim(w);
             auto *dialog = new ConsentDialog(w, [](bool yes) {
                 auto *set = settings();
                 Stored stored{set->shadowlos_consent, set->shadowlos_send_journal, set->shadowlos_consent_version};
@@ -502,7 +567,7 @@ namespace Shadowlos::Journal {
                 // The switch follows (its handler saves the switch and starts the summary).
                 if (QAction *a = st().consent) a->setChecked(yes);
             });
-            QObject::connect(dialog, &QObject::destroyed, dim, [dim] { dim->deleteLater(); });
+            Shadowlos::Sheet::Dim(dialog);
             s.dialog = dialog;
             LOG_INFO(QStringLiteral("[consent] window shown"));
             dialog->place();

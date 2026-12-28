@@ -180,8 +180,8 @@ namespace {
                  !answered ? QStringLiteral("none") : check == QStringLiteral("blocked") ? QStringLiteral("fail") : QStringLiteral("ok"))
             .arg(res.bulk_bytes.value()).arg(res.bulk_ms.value())
             .arg(service("YouTube"), service("Instagram"), service("Facebook"))
-            + QStringLiteral(" wa=%1 x=%2 gm=%3 gpt=%4 trigger=refresh")
-                  .arg(service("WhatsApp"), service("X"), service("Gemini"), service("ChatGPT"));
+            + QStringLiteral(" wa=%1 tg=%2 x=%3 gm=%4 gpt=%5 trigger=refresh")
+                  .arg(service("WhatsApp"), service("Telegram"), service("X"), service("Gemini"), service("ChatGPT"));
         Shadowlos::Journal::Event("app", "server-check", check == QStringLiteral("ok") ? "ok" : "fail", d);
         // What the services with a refusal page really answered: the refusal text is learnt from here.
         for (size_t i = 0; i < res.services.size() && i < res.service_notes.size(); i++) {

@@ -45,7 +45,8 @@ namespace Configs {
     // this order (core probe/servercheck.go checkServices).
     inline const QStringList kCheckServices = {
         QStringLiteral("YouTube"), QStringLiteral("Instagram"), QStringLiteral("Facebook"),
-        QStringLiteral("WhatsApp"), QStringLiteral("X"), QStringLiteral("Gemini"), QStringLiteral("ChatGPT")};
+        QStringLiteral("WhatsApp"), QStringLiteral("Telegram"), QStringLiteral("X"), QStringLiteral("Gemini"),
+        QStringLiteral("ChatGPT")};
     // An answer slower than this is shown yellow: it opens, but slowly.
     constexpr int kServiceSlowMs = 2500;
     enum class ServiceState { Unknown, Opens, Slow, Fails };

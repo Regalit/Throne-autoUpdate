@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"testing"
 )
 
@@ -31,8 +32,31 @@ func checkServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// The list and its order are the server list's columns (Configs::kCheckServices in the GUI),
+// and the journal's keys (TestRunner.cpp).
+func TestCheckServicesList(t *testing.T) {
+	want := []string{"YouTube", "Instagram", "Facebook", "WhatsApp", "Telegram", "X", "Gemini", "ChatGPT"}
+	var got []string
+	for _, svc := range checkServices {
+		got = append(got, svc.Name)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
 func TestServerCheck(t *testing.T) {
 	srv := checkServer(t)
+	// Gemini's own rule for the country it sees, wherever it stands in the list.
+	var geminiCountry *regexp.Regexp
+	for _, svc := range checkServices {
+		if svc.Name == "Gemini" {
+			geminiCountry = svc.Country
+		}
+	}
+	if geminiCountry == nil {
+		t.Fatal("Gemini has no country rule")
+	}
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close() // refuses connections
 
@@ -57,9 +81,9 @@ func TestServerCheck(t *testing.T) {
 			[]checkService{{Name: "A", URL: srv.URL + "/refused", Refused: []string{"supported in your country"}},
 				{Name: "B", URL: srv.URL + "/refused"}}, CheckService, []string{"A"}},
 		{"a country the service does not serve", []string{srv.URL + "/bulk"},
-			[]checkService{{Name: "A", URL: srv.URL + "/country", Country: checkServices[5].Country, Closed: []string{"RU"}},
-				{Name: "B", URL: srv.URL + "/country", Country: checkServices[5].Country, Closed: []string{"BY"}},
-				{Name: "C", URL: srv.URL + "/ok", Country: checkServices[5].Country, Closed: []string{"RU"}}}, CheckService, []string{"A"}},
+			[]checkService{{Name: "A", URL: srv.URL + "/country", Country: geminiCountry, Closed: []string{"RU"}},
+				{Name: "B", URL: srv.URL + "/country", Country: geminiCountry, Closed: []string{"BY"}},
+				{Name: "C", URL: srv.URL + "/ok", Country: geminiCountry, Closed: []string{"RU"}}}, CheckService, []string{"A"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

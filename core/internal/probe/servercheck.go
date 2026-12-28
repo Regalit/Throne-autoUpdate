@@ -61,6 +61,7 @@ var checkServices = []checkService{
 	{Name: "Instagram", URL: "https://www.instagram.com/"},
 	{Name: "Facebook", URL: "https://www.facebook.com/"},
 	{Name: "WhatsApp", URL: "https://web.whatsapp.com/"},
+	{Name: "Telegram", URL: "https://web.telegram.org/"},
 	{Name: "X", URL: "https://x.com/"},
 	// Gemini: the app page is the same everywhere; its page data carries the country Google sees
 	// (about 140 KB in), and the app then refuses the countries outside Google's supported list.

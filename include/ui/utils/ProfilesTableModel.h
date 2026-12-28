@@ -22,7 +22,7 @@ public:
         ColTestResult,
         // Shadowlos: one column per checked service (Configs::kCheckServices), a coloured dot.
         ColServiceFirst,
-        ColServiceLast = ColServiceFirst + 6,
+        ColServiceLast = ColServiceFirst + 7,
         ColTraffic,
         ColumnCount,
     };

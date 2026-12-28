@@ -498,7 +498,7 @@ namespace Shadowlos::Journal {
         enum class ManualWhy { None, Gap, Daily, Server };
 
         QString utcDay(qint64 now) {
-            return QDateTime::fromSecsSinceEpoch(now, QTimeZone::UTC).date().toString(Qt::ISODate);
+            return QDateTime::fromSecsSinceEpoch(now, QTimeZone::utc()).date().toString(Qt::ISODate);
         }
 
         // The wait before the next manual report at [now] (0: none) and why.
@@ -511,7 +511,7 @@ namespace Shadowlos::Journal {
             }
             if (q.day == utcDay(now) && q.count >= kManualPerDay) {
                 *why = ManualWhy::Daily;
-                const QDateTime midnight(QDateTime::fromSecsSinceEpoch(now, QTimeZone::UTC).date().addDays(1), QTime(0, 0), QTimeZone::UTC);
+                const QDateTime midnight(QDateTime::fromSecsSinceEpoch(now, QTimeZone::utc()).date().addDays(1), QTime(0, 0), QTimeZone::utc());
                 return qMax<qint64>(1, midnight.toSecsSinceEpoch() - now);
             }
             if (q.last > 0 && now - q.last >= 0 && now - q.last < kManualGapSecs) {
@@ -790,7 +790,7 @@ namespace Shadowlos::Journal {
             if (wait != wantWait || why != wantWhy) bad << QStringLiteral("%1: wait %2 why %3").arg(QLatin1String(name)).arg(wait).arg(int(why));
         };
         // 2026-10-27 12:00:00 UTC.
-        const qint64 noon = QDateTime(QDate(2026, 10, 27), QTime(12, 0), QTimeZone::UTC).toSecsSinceEpoch();
+        const qint64 noon = QDateTime(QDate(2026, 10, 27), QTime(12, 0), QTimeZone::utc()).toSecsSinceEpoch();
         ManualQuota q;
         expect("fresh", q, noon, 0, ManualWhy::None);
         manualCounted(q, noon);

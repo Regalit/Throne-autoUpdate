@@ -856,6 +856,7 @@ namespace Shadowlos::Journal {
         constexpr qint64 kPickFreshSecs = 30 * 60;
         constexpr double kAutoSwitchBelowMbps = 5.0;
         constexpr bool kAutoSwitchOn = false;
+        constexpr bool kCdnReturnOn = false;
         constexpr int kCdnReturnEveryMs = 10 * 60 * 1000;
         constexpr int kCdnReturnTestMs = 60 * 1000;
 
@@ -1099,7 +1100,8 @@ namespace Shadowlos::Journal {
         QMetaObject::invokeMethod(qApp, [ok, cls] {
             if (!ok) PickFailed(currentProfile());
             if (ok && pick().automatic && st().window) {
-                if (isCdn(currentProfile())) startCdnReturn();
+                // Ivan 29.12: no return from БС while connected either; the next «Вкл» picks anew.
+                if (isCdn(currentProfile())) { if (kCdnReturnOn) startCdnReturn(); }
                 else pick().checkPending = true;
             }
             const auto lone = [] {

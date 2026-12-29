@@ -1,3 +1,4 @@
+#include <QElapsedTimer>
 #include "include/ui/mainWindow/TestRunner.h"
 
 #include "include/ui/mainwindow.h"
@@ -408,6 +409,8 @@ void TestRunner::runLatencyGroup(LatencyKind kind, const QList<int>& requestedID
     sessionGen_.fetch_add(1);
 
     runOnNewThread([this, profileIDs, panelKind, isUrl, fullCheck, finish]() {
+        QElapsedTimer checkClock;
+        checkClock.start();
         stopRequested_.store(false);
         mw_->dataViewHtmlGenerator_.seedLatencyTest(panelKind, profileIDs.size());
         mw_->UpdateDataView(true);
@@ -469,6 +472,21 @@ void TestRunner::runLatencyGroup(LatencyKind kind, const QList<int>& requestedID
             runBatch(profiles, profileIDsSlice);
         }
 
+        if (isUrl) {
+            // Dev journal: how long the list's check took and what answered (the first «Вкл»'s
+            // time budget, Исследование «Авто» 29.12).
+            int okRegular = 0, okCdn = 0;
+            for (const auto &ent : Configs::dataManager->profilesRepo->GetProfileBatch(profileIDs)) {
+                if (ent == nullptr || ent->outbound == nullptr || ent->latency <= 0) continue;
+                const QString name = ent->outbound->name;
+                (name.contains(QStringLiteral("БС")) || name.contains(QStringLiteral("CDN"), Qt::CaseInsensitive) ? okCdn : okRegular)++;
+            }
+            const QString net = QString::fromLatin1(Shadowlos::Journal::CurrentNetworkKey().toHex().left(12));
+            runOnUiThread([net, n = profileIDs.size(), okRegular, okCdn, fullCheck, ms = checkClock.elapsed(), stopped = stopRequested_.load()] {
+                Shadowlos::Journal::Event("diag", "check", "ok",
+                    QStringLiteral("net_id=%1 full=%2 n=%3 ok_regular=%4 ok_cdn=%5 stopped=%6").arg(net).arg(fullCheck ? 1 : 0).arg(n).arg(okRegular).arg(okCdn).arg(stopped ? 1 : 0), {}, ms);
+            });
+        }
         mw_->dataViewHtmlGenerator_.clearTestSections();
         mw_->UpdateDataView(true);
         session_.unlock();

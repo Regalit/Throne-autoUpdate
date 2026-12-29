@@ -95,7 +95,19 @@ namespace {
     // fastest (at most twice its latency plus 50 ms). Results older than half an hour are ignored,
     // since a server that answered then may be down now. A БС server is picked only when no
     // regular server answered (the last resort); the user can still start one by hand. -1 leaves the choice to the old rules.
+    // Why the last automatic pick chose what it did, for the dev journal's diag/pick line.
+    struct PickWhy {
+        QString reason = QStringLiteral("none");
+        int bestLatency = -1, okRegular = 0;
+        qint64 testAgeS = -1;
+    };
+    PickWhy &pickWhy() {
+        static PickWhy w;
+        return w;
+    }
+
     int bestProfileToStart(int lastId) {
+        pickWhy() = {};
         const auto group = Configs::dataManager->groupsRepo->CurrentGroup();
         if (!group) return -1;
         constexpr qint64 kFreshSecs = 30 * 60;
@@ -114,18 +126,31 @@ namespace {
                 if (cdn) lastIsCdn = true;
                 else last = ent;
             }
+            if (!cdn) ++pickWhy().okRegular;
             auto &slot = cdn ? bestCdn : best;
             // Dev: the latency weighed by transport and by failures on this network (PickScore).
             if (slot == nullptr || Shadowlos::Journal::PickScore(ent) < Shadowlos::Journal::PickScore(slot)) slot = ent;
         }
         // The last server stays unless another answers far faster (28.12: kept on a 461 ms
         // mKCP server while Germany and Poland answered in 60 ms, 0.7-2 Mbit/s instead of 15-22).
+        if (best != nullptr) {
+            pickWhy().bestLatency = best->latency;
+            pickWhy().testAgeS = now - best->latency_at;
+        }
         if (last != nullptr && best != nullptr &&
-            Shadowlos::Journal::PickScore(last) <= Shadowlos::Journal::PickScore(best) * 2 + 50) return last->id;
-        if (best != nullptr) return best->id;
+            Shadowlos::Journal::PickScore(last) <= Shadowlos::Journal::PickScore(best) * 2 + 50) {
+            pickWhy().reason = QStringLiteral("last");
+            return last->id;
+        }
+        if (best != nullptr) {
+            pickWhy().reason = QStringLiteral("best");
+            return best->id;
+        }
         // No regular server answered a fresh test: a БС server, the last resort (Ivan 29.12: on a
         // home line too, white lists or not; it is paid traffic, so only here).
+        pickWhy().reason = QStringLiteral("cdn_last");
         if (lastIsCdn) return lastId;
+        pickWhy().reason = QStringLiteral("cdn");
         if (bestCdn != nullptr) return bestCdn->id;
         // Nothing fresh at all: the regular server that answered last, older test or not.
         std::shared_ptr<Configs::Profile> stale;
@@ -135,7 +160,9 @@ namespace {
             if (ent->type != QStringLiteral("vless") && ent->type != QStringLiteral("xrayvless")) continue;
             if (stale == nullptr || ent->latency_at > stale->latency_at) stale = ent;
         }
+        pickWhy().reason = QStringLiteral("stale");
         if (stale != nullptr) return stale->id;
+        pickWhy().reason = QStringLiteral("first");
         for (const int id : group->Profiles()) {
             const auto ent = Configs::dataManager->profilesRepo->GetProfile(id);
             if (ent != nullptr && ent->outbound != nullptr && !isCdnServer(ent) && !isRussianExit(ent) &&
@@ -294,6 +321,15 @@ void MainWindow::profile_start(int _id) {
             ent = Configs::dataManager->profilesRepo->GetProfile(startId);
             if (ent != nullptr && ent->latency > 0 && get_now_selected_list().isEmpty()) {
                 MW_show_log(tr("Server picked automatically: %1 (%2 ms)").arg(ent->outbound->name).arg(ent->latency));
+            }
+            // Dev journal: why this server (collection only, Исследование «Авто» 29.12).
+            if (ent != nullptr && ent->outbound != nullptr && get_now_selected_list().isEmpty()) {
+                const auto &w = pickWhy();
+                Shadowlos::Journal::Event("diag", "pick", "ok",
+                    QStringLiteral("net_id=%1 automatic=1 reason=%2 server=\"%3\" latency_ms=%4 best_latency_ms=%5 test_age_s=%6 ok_regular=%7")
+                        .arg(QString::fromLatin1(Shadowlos::Journal::CurrentNetworkKey().toHex().left(12)), w.reason,
+                             QString(ent->outbound->name).replace(u'"', u'\''))
+                        .arg(ent->latency).arg(w.bestLatency).arg(w.testAgeS).arg(w.okRegular));
             }
         }
     }

@@ -28,6 +28,8 @@
 #if SHADOWLOS_DEV
 
 #include "include/api/RPC.h"
+#include <QRandomGenerator>
+#include <QJsonArray>
 #include "include/ui/mainwindow.h"
 #include "include/configs/common/Outbound.h"
 #include "include/configs/generate.h"
@@ -365,9 +367,35 @@ namespace Shadowlos::Journal {
         // ── per-network memory, collection only (Ivan 29.12: nothing decides on it yet) ──
 
         // The last direct speed per network key, from the direct looks the run already takes.
-        QHash<QByteArray, double> &directMbps() {
-            static QHash<QByteArray, double> h;
+        // Kept on disk for 7 days per network (a TUN user gets a direct look rarely).
+        constexpr qint64 kDirectKeepSecs = 7 * 24 * 60 * 60;
+
+        QString directPath() {
+            return Configs::GetBasePath() + QStringLiteral("/shadowlos-net-direct.json");
+        }
+
+        QHash<QByteArray, QPair<double, qint64>> &directMbps() {
+            static QHash<QByteArray, QPair<double, qint64>> h;
+            static bool loaded = false;
+            if (!loaded) {
+                loaded = true;
+                QFile f(directPath());
+                const qint64 now = QDateTime::currentSecsSinceEpoch();
+                if (f.open(QIODevice::ReadOnly)) {
+                    const auto o = QJsonDocument::fromJson(f.readAll()).object();
+                    for (auto it = o.begin(); it != o.end(); ++it) {
+                        const auto a = it.value().toArray();
+                        if (a.size() == 2 && now - a[1].toInteger() < kDirectKeepSecs)
+                            h.insert(QByteArray::fromHex(it.key().toLatin1()), {a[0].toDouble(), a[1].toInteger()});
+                    }
+                }
+            }
             return h;
+        }
+
+        double directMbpsFor(const QByteArray &key) {
+            const auto v = directMbps().value(key, {-1.0, 0});
+            return QDateTime::currentSecsSinceEpoch() - v.second < kDirectKeepSecs ? v.first : -1.0;
         }
 
         double measureMbps(const Measure &m) {
@@ -376,7 +404,18 @@ namespace Shadowlos::Journal {
         }
 
         void noteDirect(const Measure &m) {
-            if (m.bytes > 0) directMbps().insert(CurrentNetworkKey(), measureMbps(m));
+            if (m.bytes <= 0 || !ConsentOn()) return;
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            directMbps().insert(CurrentNetworkKey(), {measureMbps(m), now});
+            QJsonObject o;
+            for (auto it = directMbps().cbegin(); it != directMbps().cend(); ++it)
+                if (now - it.value().second < kDirectKeepSecs) o.insert(QString::fromLatin1(it.key().toHex()), QJsonArray{it.value().first, it.value().second});
+            QFile f(directPath());
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        }
+
+        QString netId() {
+            return QString::fromLatin1(CurrentNetworkKey().toHex().left(12));
         }
 
         QString serverFields(const std::shared_ptr<Configs::Profile> &p);
@@ -384,11 +423,11 @@ namespace Shadowlos::Journal {
         // diag/netmem: how a server did on this network. net_id is a short piece of the hashed
         // network key (two Wi-Fi networks differ by the gateway); no name, no address. Ivan's
         // «bad» line: under a third of the direct speed, and 5 Mbit/s is the floor.
-        void netMemLine(const QString &source, const std::shared_ptr<Configs::Profile> &p, const Measure *m) {
+        void netMemLine(const QString &source, const std::shared_ptr<Configs::Profile> &p, const Measure *m, const QString &up = {}) {
             QString type;
             const QByteArray key = CurrentNetworkKey(&type);
-            const double direct = directMbps().value(key, -1);
-            QString verdict = QStringLiteral("fail"), speed = QStringLiteral("mbps=-1");
+            const double direct = directMbpsFor(key);
+            QString verdict = up.isEmpty() ? QStringLiteral("fail") : QStringLiteral("up"), speed = QStringLiteral("mbps=-1");
             if (m) {
                 const double mbps = measureMbps(*m);
                 speed = QStringLiteral("mbps=%1").arg(mbps, 0, 'f', 2);
@@ -398,7 +437,7 @@ namespace Shadowlos::Journal {
                   QStringLiteral("net_id=%1 net_type=%2 source=%3 verdict=%4 %5 direct_mbps=%6 ")
                           .arg(QString::fromLatin1(key.toHex().left(12)), type.isEmpty() ? QStringLiteral("none") : type, source, verdict, speed)
                           .arg(direct, 0, 'f', 2) +
-                      serverFields(p) + QStringLiteral(" latency_ms=%1").arg(p ? p->latency : -1));
+                      serverFields(p) + QStringLiteral(" latency_ms=%1").arg(p ? p->latency : -1) + up);
         }
 
         // Reads url until cap bytes or kSpeedMs; done runs once on the UI thread.
@@ -595,7 +634,7 @@ namespace Shadowlos::Journal {
                     QString net;
                     st().lastDirectNet = CurrentNetworkKey(&net);
                     Event("diag", "speed", m.bytes > 0 ? "ok" : "fail",
-                          QStringLiteral("path=direct trigger=%1 net=%2 ").arg(trigger, q(net)) + measureFields(m) + u' ' + cpu + u' ' +
+                          QStringLiteral("path=direct trigger=%1 net=%2 net_id=%3 ").arg(trigger, q(net), netId()) + measureFields(m) + u' ' + cpu + u' ' +
                               quality,
                           m.err, m.totalMs);
                     Event("diag", "run", "ok", QStringLiteral("what=direct trigger=%1").arg(trigger), {}, runClock.elapsed());
@@ -718,15 +757,43 @@ namespace Shadowlos::Journal {
             return out;
         }
 
-        // One core speed test per variant, on a worker; one diag/compare line each, then done().
-        void runCompare(const std::shared_ptr<Configs::Profile> &p, double lineMbps, std::function<void()> done) {
+        bool russianExit(const std::shared_ptr<Configs::Profile> &p);
+
+        // Besides the variants, two other servers of this network (Исследование «Авто» 29.12:
+        // latency against speed): the best by latency, and one at random that passed volume.
+        QList<QPair<std::shared_ptr<Configs::Profile>, QString>> compareTargets(const std::shared_ptr<Configs::Profile> &p) {
+            QList<QPair<std::shared_ptr<Configs::Profile>, QString>> out;
             const auto variants = variantsOf(p);
-            if (variants.isEmpty() || !API::defaultClient) return done();
+            for (int i = 0; i < variants.size(); ++i) out << qMakePair(variants[i], QString::fromLatin1(i == 0 ? "current" : "variant"));
+            const auto g = managedGroup();
+            if (!g || !p || !p->outbound) return out;
+            QList<std::shared_ptr<Configs::Profile>> others;
+            std::shared_ptr<Configs::Profile> best;
+            for (const int id : g->Profiles()) {
+                auto v = Configs::dataManager->profilesRepo->GetProfile(id);
+                if (!v || !v->outbound || v->latency <= 0 || isCdn(v) || russianExit(v)) continue;
+                if (v->outbound->server == p->outbound->server) continue;
+                if (v->type != QStringLiteral("vless") && v->type != QStringLiteral("xrayvless")) continue;
+                others << v;
+                if (!best || v->latency < best->latency) best = v;
+            }
+            if (best) out << qMakePair(best, QStringLiteral("best_latency"));
+            others.removeIf([&best](const auto &v) { return v == best; });
+            if (!others.isEmpty()) out << qMakePair(others[int(QRandomGenerator::global()->bounded(others.size()))], QStringLiteral("random"));
+            return out;
+        }
+
+        // One core speed test per target, on a worker; one diag/compare line each, then done().
+        void runCompare(const std::shared_ptr<Configs::Profile> &p, double lineMbps, std::function<void()> done) {
+            const auto targets = compareTargets(p);
+            if (targets.isEmpty() || !API::defaultClient) return done();
             QPointer<QWidget> guard(st().window);
             Q_UNUSED(lineMbps)
-            auto *thread = QThread::create([variants, done, guard] {
+            const QString net = QString::fromLatin1(CurrentNetworkKey().toHex().left(12));
+            auto *thread = QThread::create([targets, done, guard, net] {
                 QStringList lines;
-                for (const auto &v : variants) {
+                for (const auto &t : targets) {
+                    const auto &v = t.first;
                     const CpuClock cpu0 = cpuNow();
                     auto build = Configs::BuildTestConfig({v});
                     libcore::SpeedTestRequest req;
@@ -752,7 +819,8 @@ namespace Shadowlos::Journal {
                     QString coreErr;
                     const auto res = API::defaultClient->SpeedTest(&ok, req, &coreErr);
                     const QString cpu = cpuFields(cpu0, cpuNow());
-                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 secs=%2 ").arg(q(v->type)).arg(kCompareMs / 1000);
+                    QString fields = serverFields(v) + QStringLiteral(" variant=%1 role=%2 net_id=%3 rtt_ms=%4 secs=%5 ")
+                                         .arg(q(v->type), t.second, net).arg(v->latency).arg(kCompareMs / 1000);
                     if (!ok || res.results.empty()) {
                         lines << fields + QStringLiteral("err=%1 ").arg(q(coreErr.left(80))) + cpu;
                         continue;
@@ -905,6 +973,7 @@ namespace Shadowlos::Journal {
             bool automatic = false;   // the running connect came from «Вкл» with no server picked
             bool checkPending = false; // its speed look after 30 s has not run yet
             bool switched = false;    // one auto_switch per «Вкл»
+            QElapsedTimer connectClock;
             QHash<QString, qint64> failedUntil; // network key + server name -> until (epoch s)
             bool loaded = false;
             QPointer<QTimer> cdnReturn;
@@ -1076,7 +1145,8 @@ namespace Shadowlos::Journal {
         auto *set = settings();
         auto &s = st();
         if (!ConsentOn() || !s.window || !s.nam || !set->spmode_vpn || TunnelActive() || s.directBusy) return false;
-        if (set->shadowlos_diag_direct_version == QStringLiteral(NKR_VERSION)) return false;
+        // Once a version, and once on a network with no direct speed kept (Исследование «Авто»).
+        if (set->shadowlos_diag_direct_version == QStringLiteral(NKR_VERSION) && directMbpsFor(CurrentNetworkKey()) >= 0) return false;
         set->shadowlos_diag_direct_version = QStringLiteral(NKR_VERSION);
         set->Save();
         if (set->shadowlos_kill_switch) {
@@ -1100,7 +1170,7 @@ namespace Shadowlos::Journal {
             QString net;
             st().lastDirectNet = CurrentNetworkKey(&net);
             Event("diag", "speed", m.bytes > 0 ? "ok" : "fail",
-                  QStringLiteral("path=direct trigger=preconnect net=%1 ").arg(q(net)) + measureFields(m) + u' ' +
+                  QStringLiteral("path=direct trigger=preconnect net=%1 net_id=%2 ").arg(q(net), netId()) + measureFields(m) + u' ' +
                       cpuFields(cpu0, cpuNow()) + QStringLiteral(" loss_pct=-1 ping_ms=-1 wifi_signal=-1"),
                   m.err, m.totalMs);
             go();
@@ -1115,6 +1185,7 @@ namespace Shadowlos::Journal {
             if (automatic) pick().switched = false;
             pick().automatic = automatic;
             pick().checkPending = false;
+            pick().connectClock.start();
             if (!ConsentOn() || !st().window) return;
             const QString reason = pressReason();
             if (reason.isEmpty()) return;
@@ -1141,6 +1212,9 @@ namespace Shadowlos::Journal {
         if (!qApp) return;
         QMetaObject::invokeMethod(qApp, [ok, cls] {
             if (!ok) PickFailed(currentProfile());
+            if (ok && ConsentOn())
+                netMemLine(QStringLiteral("connect"), currentProfile(), nullptr,
+                           QStringLiteral(" connect_ms=%1 automatic=%2").arg(pick().connectClock.isValid() ? pick().connectClock.elapsed() : -1).arg(pick().automatic ? 1 : 0));
             if (ok && pick().automatic && st().window) {
                 // Ivan 29.12: no return from БС while connected either; the next «Вкл» picks anew.
                 if (isCdn(currentProfile())) { if (kCdnReturnOn) startCdnReturn(); }

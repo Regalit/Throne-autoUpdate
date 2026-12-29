@@ -182,7 +182,13 @@ namespace {
             .arg(service("YouTube"), service("Instagram"), service("Facebook"))
             + QStringLiteral(" wa=%1 tg=%2 x=%3 gm=%4 gpt=%5 trigger=refresh")
                   .arg(service("WhatsApp"), service("Telegram"), service("X"), service("Gemini"), service("ChatGPT"));
-        Shadowlos::Journal::Event("app", "server-check", check == QStringLiteral("ok") ? "ok" : "fail", d);
+        // The outcome is the server's own: volume passed. A service that did not open is in its own
+        // key and never makes the server a fail (28.12: 12 working servers logged fail for Gemini).
+        // No answer at all says why in err=, so «not checked» and «down» can be told apart.
+        const bool works = check == QStringLiteral("ok") || check == QStringLiteral("service");
+        QString why;
+        if (!answered) why = QStringLiteral(" err=\"%1\"").arg(QString::fromStdString(res.error.value()).left(80).replace(u'"', u'\''));
+        Shadowlos::Journal::Event("app", "server-check", works ? "ok" : "fail", d + why);
         // What the services with a refusal page really answered: the refusal text is learnt from here.
         for (size_t i = 0; i < res.services.size() && i < res.service_notes.size(); i++) {
             if (res.service_notes[i].empty()) continue;

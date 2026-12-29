@@ -326,7 +326,7 @@ void MainWindow::profile_start(int _id) {
             if (ent != nullptr && ent->outbound != nullptr && get_now_selected_list().isEmpty()) {
                 const auto &w = pickWhy();
                 Shadowlos::Journal::Event("diag", "pick", "ok",
-                    QStringLiteral("net_id=%1 automatic=1 reason=%2 server=\"%3\" latency_ms=%4 best_latency_ms=%5 test_age_s=%6 ok_regular=%7")
+                    QStringLiteral("net_id=%1 automatic=1 reason=%2 label=\"%3\" latency_ms=%4 best_latency_ms=%5 test_age_s=%6 ok_regular=%7")
                         .arg(QString::fromLatin1(Shadowlos::Journal::CurrentNetworkKey().toHex().left(12)), w.reason,
                              QString(ent->outbound->name).replace(u'"', u'\''))
                         .arg(ent->latency).arg(w.bestLatency).arg(w.testAgeS).arg(w.okRegular));

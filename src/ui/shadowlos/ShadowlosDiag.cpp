@@ -191,9 +191,9 @@ namespace Shadowlos::Journal {
         }
 
         QString serverFields(const std::shared_ptr<Configs::Profile> &p) {
-            if (!p || !p->outbound) return QStringLiteral("server=\"\"");
+            if (!p || !p->outbound) return QStringLiteral("label=\"\"");
             const auto sec = p->outbound->GetSecurity();
-            return QStringLiteral("server=%1 proto=%2 transport=%3 security=%4 cdn=%5")
+            return QStringLiteral("label=%1 proto=%2 transport=%3 security=%4 cdn=%5")
                 .arg(q(p->outbound->name), q(p->type), q(sec.transport.isEmpty() ? QStringLiteral("tcp") : sec.transport),
                      q(sec.label.isEmpty() ? QStringLiteral("none") : sec.label))
                 .arg(isCdn(p) ? 1 : 0);
@@ -826,7 +826,9 @@ namespace Shadowlos::Journal {
                         continue;
                     }
                     const auto &r = res.results.front();
-                    const QString err = QString::fromStdString(r.error.value());
+                    QString err = QString::fromStdString(r.error.value());
+                    // A few bytes over almost no time read as +InfGbps: not a measure.
+                    if (err.isEmpty() && r.dl_bytes.value() < 64 * 1024) err = QStringLiteral("too_small");
                     lines << fields +
                                  QStringLiteral("dl=%1 latency_ms=%2 bytes=%3 err=%4 ")
                                      .arg(q(QString::fromStdString(r.dl_speed.value())))
@@ -1009,10 +1011,15 @@ namespace Shadowlos::Journal {
             if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
         }
 
-        // The key holds the network's hashed key (no address) and the server's name: ids change
-        // with a subscription update, names stay.
+        // The key: the network's hashed key and a hash of the server's address, port and
+        // transport. Ids change with a subscription update and names were renamed in December
+        // (15% of remembered servers lost, Исследование «Авто»); the address mostly stays.
         QString pickKey(const std::shared_ptr<Configs::Profile> &p) {
-            return QString::fromLatin1(CurrentNetworkKey().toHex().left(16)) + u'|' + (p && p->outbound ? p->outbound->name : QString());
+            QByteArray id;
+            if (p && p->outbound)
+                id = (p->outbound->server + u'|' + QString::number(p->outbound->server_port) + u'|' + p->outbound->GetSecurity().transport).toUtf8();
+            return QString::fromLatin1(CurrentNetworkKey().toHex().left(16)) + u'|' +
+                   QString::fromLatin1(QCryptographicHash::hash(id, QCryptographicHash::Sha256).toHex().left(16));
         }
 
         bool pickPenalized(const std::shared_ptr<Configs::Profile> &p) {
@@ -1061,7 +1068,7 @@ namespace Shadowlos::Journal {
             if (mbps >= kAutoSwitchBelowMbps || p.switched) return;
             // Slow or dead here: to the back of the queue on this network for a day.
             PickFailed(cur);
-            Event("diag", "event", "ok", QStringLiteral("what=pick_slow mbps=%1 server=%2").arg(mbps, 0, 'f', 2).arg(q(cur->outbound->name)));
+            Event("diag", "event", "ok", QStringLiteral("what=pick_slow mbps=%1 label=%2").arg(mbps, 0, 'f', 2).arg(q(cur->outbound->name)));
             // Ivan 29.12: no server change while connected for now; the memory serves the next «Вкл».
             if (!kAutoSwitchOn) return;
             const auto to = pickCandidate(cur->id);

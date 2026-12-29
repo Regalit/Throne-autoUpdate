@@ -472,7 +472,8 @@ void TestRunner::runLatencyGroup(LatencyKind kind, const QList<int>& requestedID
             runBatch(profiles, profileIDsSlice);
         }
 
-        if (isUrl) {
+        // Ivan 27.12: nothing in the journal before the user's first «Вкл».
+        if (isUrl && Shadowlos::Journal::ConnectCount() > 0) {
             // Dev journal: how long the list's check took and what answered (the first «Вкл»'s
             // time budget, Исследование «Авто» 29.12).
             int okRegular = 0, okCdn = 0;

@@ -298,7 +298,8 @@ namespace Shadowlos::Journal {
     inline void NetEvent(const QString &, const QJsonObject &) {}
     inline void DiagTrafficSecond(qint64, qint64) {}
     inline bool DiagHoldConnect(std::function<void()>) { return false; }
-    inline int PickScore(const std::shared_ptr<Configs::Profile> &p) { return p ? p->latency : 0; }
+    // A template: Profile is only forward-declared here.
+    template <class P> inline int PickScore(const std::shared_ptr<P> &p) { return p ? p->latency : 0; }
     inline void PickFailed(const std::shared_ptr<Configs::Profile> &) {}
     inline void InstallImprovePage(QWidget *, QMenu *) {}
 

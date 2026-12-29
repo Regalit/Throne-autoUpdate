@@ -855,6 +855,7 @@ namespace Shadowlos::Journal {
         constexpr qint64 kPickMemorySecs = 24 * 60 * 60;
         constexpr qint64 kPickFreshSecs = 30 * 60;
         constexpr double kAutoSwitchBelowMbps = 5.0;
+        constexpr bool kAutoSwitchOn = false;
         constexpr int kCdnReturnEveryMs = 10 * 60 * 1000;
         constexpr int kCdnReturnTestMs = 60 * 1000;
 
@@ -949,6 +950,9 @@ namespace Shadowlos::Journal {
             if (mbps >= kAutoSwitchBelowMbps || p.switched) return;
             // Slow or dead here: to the back of the queue on this network for a day.
             PickFailed(cur);
+            Event("diag", "event", "ok", QStringLiteral("what=pick_slow mbps=%1 server=%2").arg(mbps, 0, 'f', 2).arg(q(cur->outbound->name)));
+            // Ivan 29.12: no server change while connected for now; the memory serves the next «Вкл».
+            if (!kAutoSwitchOn) return;
             const auto to = pickCandidate(cur->id);
             if (!to) return;
             p.switched = true;

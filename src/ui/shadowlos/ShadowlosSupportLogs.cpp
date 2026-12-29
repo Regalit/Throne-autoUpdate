@@ -234,6 +234,8 @@ namespace Shadowlos::SupportLogs {
             request.setRawHeader("X-Sl-Platform", "windows");
             // The server reads for up to 2 min and sends to Telegram for up to 40 s.
             request.setTransferTimeout(200 * 1000);
+            // As the journal upload: Qt's HTTP/2 broke a send now and then («HTTP/2 protocol error»).
+            request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
             const QJsonObject body{{"app_version", QStringLiteral(NKR_VERSION)}, {"log", log}};
             auto *reply = nam(owner)->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
             QObject::connect(reply, &QNetworkReply::finished, owner, [reply, done] {

@@ -91,8 +91,8 @@ namespace {
     }
 
     // Shadowlos: with nothing picked, start goes to the fastest server of a recent latency test.
-    // The server started last stays whenever that test still shows it working: a user is only
-    // moved off a server that has stopped answering. Results older than half an hour are ignored,
+    // The server started last stays while that test shows it working and not far slower than the
+    // fastest (at most twice its latency plus 50 ms). Results older than half an hour are ignored,
     // since a server that answered then may be down now. A БС server is picked only when no
     // regular server answered (the user may well be under white lists then); the user can still
     // start one by hand. -1 leaves the choice to the old rules.
@@ -101,7 +101,7 @@ namespace {
         if (!group) return -1;
         constexpr qint64 kFreshSecs = 30 * 60;
         const qint64 now = QDateTime::currentSecsSinceEpoch();
-        std::shared_ptr<Configs::Profile> best, bestCdn;
+        std::shared_ptr<Configs::Profile> best, bestCdn, last;
         bool lastIsCdn = false;
         for (const int id : group->Profiles()) {
             const auto ent = Configs::dataManager->profilesRepo->GetProfile(id);
@@ -112,12 +112,15 @@ namespace {
             if (now - ent->latency_at > kFreshSecs) continue;
             const bool cdn = isCdnServer(ent);
             if (id == lastId) {
-                if (!cdn) return id;
-                lastIsCdn = true;
+                if (cdn) lastIsCdn = true;
+                else last = ent;
             }
             auto &slot = cdn ? bestCdn : best;
             if (slot == nullptr || ent->latency < slot->latency) slot = ent;
         }
+        // The last server stays unless another answers far faster (28.12: kept on a 461 ms
+        // mKCP server while Germany and Poland answered in 60 ms, 0.7-2 Mbit/s instead of 15-22).
+        if (last != nullptr && best != nullptr && last->latency <= best->latency * 2 + 50) return last->id;
         if (best != nullptr) return best->id;
         if (lastIsCdn) return lastId;
         return bestCdn != nullptr ? bestCdn->id : -1;

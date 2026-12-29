@@ -346,6 +346,8 @@ namespace Shadowlos::Journal {
             request.setRawHeader("X-Sl-Install-Id", InstallId().toUtf8());
             request.setRawHeader("X-Sl-Platform", "windows");
             request.setTransferTimeout(30 * 1000);
+            // 1.0.47-dev: «HTTP/2 protocol error» about every 30 min on two PCs; HTTP/1.1 is enough.
+            request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
             QElapsedTimer clock;
             clock.start();
             if (queued) up().busy = true;

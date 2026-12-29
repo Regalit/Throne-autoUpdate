@@ -171,6 +171,17 @@ namespace Shadowlos::SupportLogs {
         header += QStringLiteral("Shadowlos для Windows %1\n").arg(QStringLiteral(NKR_VERSION));
 #if SHADOWLOS_DEV
         header += QStringLiteral("Код журнала: %1\n").arg(Journal::JournalCode());
+        // With «Улучшение обхода» on only: where the user is, as geo last saw it. Geo asks only
+        // off the tunnel (an answer that went through it is dropped), so via_vpn is always 0.
+        if (Journal::ConsentOn()) {
+            const QJsonObject geo = Journal::LatestGeo();
+            const auto val = [&geo](const char *key) {
+                const QString v = geo.value(QLatin1String(key)).toVariant().toString();
+                return v.isEmpty() ? QStringLiteral("нет") : QString(v).replace(u';', u',');
+            };
+            header += QStringLiteral("Сеть: регион=%1; страна=%2; провайдер=%3; сеть=%4; via_vpn=0\n")
+                          .arg(val("region"), val("country"), val("org"), val("net_type"));
+        }
 #endif
         header += QStringLiteral("Система: %1 (%2)\n").arg(QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture());
         header += QStringLiteral("Время: %1\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate));

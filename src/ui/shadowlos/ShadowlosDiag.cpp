@@ -362,6 +362,45 @@ namespace Shadowlos::Journal {
 
         void autoCheck(const Measure &m); // the automatic pick's look, below
 
+        // ── per-network memory, collection only (Ivan 29.12: nothing decides on it yet) ──
+
+        // The last direct speed per network key, from the direct looks the run already takes.
+        QHash<QByteArray, double> &directMbps() {
+            static QHash<QByteArray, double> h;
+            return h;
+        }
+
+        double measureMbps(const Measure &m) {
+            const double secs = m.firstByteMs >= 0 ? double(qMax<qint64>(1, m.totalMs - m.firstByteMs)) / 1000.0 : 0;
+            return secs > 0 ? double(m.bytes) * 8.0 / 1e6 / secs : 0;
+        }
+
+        void noteDirect(const Measure &m) {
+            if (m.bytes > 0) directMbps().insert(CurrentNetworkKey(), measureMbps(m));
+        }
+
+        QString serverFields(const std::shared_ptr<Configs::Profile> &p);
+
+        // diag/netmem: how a server did on this network. net_id is a short piece of the hashed
+        // network key (two Wi-Fi networks differ by the gateway); no name, no address. Ivan's
+        // «bad» line: under a third of the direct speed, and 5 Mbit/s is the floor.
+        void netMemLine(const QString &source, const std::shared_ptr<Configs::Profile> &p, const Measure *m) {
+            QString type;
+            const QByteArray key = CurrentNetworkKey(&type);
+            const double direct = directMbps().value(key, -1);
+            QString verdict = QStringLiteral("fail"), speed = QStringLiteral("mbps=-1");
+            if (m) {
+                const double mbps = measureMbps(*m);
+                speed = QStringLiteral("mbps=%1").arg(mbps, 0, 'f', 2);
+                if (m->bytes > 0) verdict = mbps < qMax(5.0, direct > 0 ? direct / 3.0 : 0.0) ? QStringLiteral("slow") : QStringLiteral("good");
+            }
+            Event("diag", "netmem", verdict == QStringLiteral("fail") ? "fail" : "ok",
+                  QStringLiteral("net_id=%1 net_type=%2 source=%3 verdict=%4 %5 direct_mbps=%6 ")
+                          .arg(QString::fromLatin1(key.toHex().left(12)), type.isEmpty() ? QStringLiteral("none") : type, source, verdict, speed)
+                          .arg(direct, 0, 'f', 2) +
+                      serverFields(p) + QStringLiteral(" latency_ms=%1").arg(p ? p->latency : -1));
+        }
+
         // Reads url until cap bytes or kSpeedMs; done runs once on the UI thread.
         void download(const QNetworkProxy &proxy, qint64 cap, std::function<void(const Measure &)> done) {
             auto *nam = st().nam.data();
@@ -552,6 +591,7 @@ namespace Shadowlos::Journal {
                 const QString cpu = cpuFields(cpu0, cpuNow());
                 lineQuality(QUrl(QString::fromLatin1(kSpeedUrl)).host(), [trigger, runClock, m, cpu](const QString &quality) {
                     st().directBusy = false;
+                    noteDirect(m);
                     QString net;
                     st().lastDirectNet = CurrentNetworkKey(&net);
                     Event("diag", "speed", m.bytes > 0 ? "ok" : "fail",
@@ -748,6 +788,7 @@ namespace Shadowlos::Journal {
             const qint64 cap = isCdn(p) ? kSpeedBytesCdn : kSpeedBytes;
             const CpuClock cpu0 = cpuNow();
             download(tunnelProxy(), cap, [trigger, p, runClock, cpu0](const Measure &m) {
+                netMemLine(QStringLiteral("vpn_run"), p, &m);
                 autoCheck(m);
                 const QString cpu = cpuFields(cpu0, cpuNow());
                 // The server itself, outside the tunnel in proxy mode; in TUN mode the core sends
@@ -1055,6 +1096,7 @@ namespace Shadowlos::Journal {
         const CpuClock cpu0 = cpuNow();
         download(QNetworkProxy(QNetworkProxy::NoProxy), kSpeedBytes, [cpu0, go](const Measure &m) {
             st().directBusy = false;
+            noteDirect(m);
             QString net;
             st().lastDirectNet = CurrentNetworkKey(&net);
             Event("diag", "speed", m.bytes > 0 ? "ok" : "fail",
@@ -1109,14 +1151,19 @@ namespace Shadowlos::Journal {
                 QTimer::singleShot(kAfterConnectMs, st().window, [] {
                     if (!pick().checkPending || !TunnelActive() || !st().nam) return;
                     if (st().vpnBusy) return; // the run's measure answers it
-                    download(tunnelProxy(), kSpeedBytes, [](const Measure &m) { autoCheck(m); });
+                    download(tunnelProxy(), kSpeedBytes, [](const Measure &m) {
+                        netMemLine(QStringLiteral("auto_look"), currentProfile(), &m);
+                        autoCheck(m);
+                    });
                 });
             };
+            // Without «Улучшение обхода» nothing is measured or kept.
             if (!ConsentOn()) {
-                if (ok && pick().checkPending) lone();
+                pick().checkPending = false;
                 return;
             }
             if (!ok) {
+                netMemLine(QStringLiteral("connect"), currentProfile(), nullptr);
                 Event("diag", "fail", "fail", serverFields(currentProfile()) + QStringLiteral(" mode=%1 class=%2").arg(modeWord(), cls));
                 if (!envWrittenThisRun) {
                     envWrittenThisRun = true;
@@ -1166,7 +1213,8 @@ namespace Shadowlos::Journal {
     }
 
     void PickFailed(const std::shared_ptr<Configs::Profile> &p) {
-        if (!p || !p->outbound) return;
+        // Kept only with «Улучшение обхода» on (Ivan 29.12: collection only with the checkbox).
+        if (!p || !p->outbound || !ConsentOn()) return;
         loadPickMemory();
         pick().failedUntil.insert(pickKey(p), QDateTime::currentSecsSinceEpoch() + kPickMemorySecs);
         savePickMemory();

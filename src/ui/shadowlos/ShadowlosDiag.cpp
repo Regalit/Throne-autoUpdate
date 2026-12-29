@@ -28,6 +28,7 @@
 #if SHADOWLOS_DEV
 
 #include "include/api/RPC.h"
+#include "include/ui/mainwindow.h"
 #include "include/configs/common/Outbound.h"
 #include "include/configs/generate.h"
 #include "include/global/Utils.hpp"
@@ -358,6 +359,8 @@ namespace Shadowlos::Journal {
             int status = 0;
             QString err;
         };
+
+        void autoCheck(const Measure &m); // the automatic pick's look, below
 
         // Reads url until cap bytes or kSpeedMs; done runs once on the UI thread.
         void download(const QNetworkProxy &proxy, qint64 cap, std::function<void(const Measure &)> done) {
@@ -745,6 +748,7 @@ namespace Shadowlos::Journal {
             const qint64 cap = isCdn(p) ? kSpeedBytesCdn : kSpeedBytes;
             const CpuClock cpu0 = cpuNow();
             download(tunnelProxy(), cap, [trigger, p, runClock, cpu0](const Measure &m) {
+                autoCheck(m);
                 const QString cpu = cpuFields(cpu0, cpuNow());
                 // The server itself, outside the tunnel in proxy mode; in TUN mode the core sends
                 // its own server address around the tunnel, so the pings reach it there too.
@@ -846,6 +850,141 @@ namespace Shadowlos::Journal {
             set->Save();
         }
 
+        // ── the automatic pick (Логи 29.12, Ivan «делай новую дев-версию») ───────
+
+        constexpr qint64 kPickMemorySecs = 24 * 60 * 60;
+        constexpr qint64 kPickFreshSecs = 30 * 60;
+        constexpr double kAutoSwitchBelowMbps = 5.0;
+        constexpr int kCdnReturnEveryMs = 10 * 60 * 1000;
+        constexpr int kCdnReturnTestMs = 60 * 1000;
+
+        struct Pick {
+            bool automatic = false;   // the running connect came from «Вкл» with no server picked
+            bool checkPending = false; // its speed look after 30 s has not run yet
+            bool switched = false;    // one auto_switch per «Вкл»
+            QHash<QString, qint64> failedUntil; // network key + server name -> until (epoch s)
+            bool loaded = false;
+            QPointer<QTimer> cdnReturn;
+        };
+
+        Pick &pick() {
+            static Pick p;
+            return p;
+        }
+
+        QString pickMemoryPath() {
+            return Configs::GetBasePath() + QStringLiteral("/shadowlos-pick-memory.json");
+        }
+
+        void loadPickMemory() {
+            auto &p = pick();
+            if (p.loaded) return;
+            p.loaded = true;
+            QFile f(pickMemoryPath());
+            if (!f.open(QIODevice::ReadOnly)) return;
+            const auto o = QJsonDocument::fromJson(f.readAll()).object();
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            for (auto it = o.begin(); it != o.end(); ++it)
+                if (it.value().toInteger() > now) p.failedUntil.insert(it.key(), it.value().toInteger());
+        }
+
+        void savePickMemory() {
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            QJsonObject o;
+            for (auto it = pick().failedUntil.cbegin(); it != pick().failedUntil.cend(); ++it)
+                if (it.value() > now) o.insert(it.key(), it.value());
+            QFile f(pickMemoryPath());
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        }
+
+        // The key holds the network's hashed key (no address) and the server's name: ids change
+        // with a subscription update, names stay.
+        QString pickKey(const std::shared_ptr<Configs::Profile> &p) {
+            return QString::fromLatin1(CurrentNetworkKey().toHex().left(16)) + u'|' + (p && p->outbound ? p->outbound->name : QString());
+        }
+
+        bool pickPenalized(const std::shared_ptr<Configs::Profile> &p) {
+            loadPickMemory();
+            return pick().failedUntil.value(pickKey(p), 0) > QDateTime::currentSecsSinceEpoch();
+        }
+
+        bool russianExit(const std::shared_ptr<Configs::Profile> &p) {
+            if (p->test_country.compare(QStringLiteral("RU"), Qt::CaseInsensitive) == 0) return true;
+            static const QRegularExpression ru(QStringLiteral("Росси|Russia|\\bRU\\b|🇷🇺"), QRegularExpression::CaseInsensitiveOption);
+            return ru.match(p->outbound ? p->outbound->name : QString()).hasMatch();
+        }
+
+        // The fastest regular server of a fresh test other than [except], by PickScore; null when none.
+        std::shared_ptr<Configs::Profile> pickCandidate(int except) {
+            const auto group = Configs::dataManager->groupsRepo->CurrentGroup();
+            if (!group) return nullptr;
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            std::shared_ptr<Configs::Profile> best;
+            int bestScore = 0;
+            for (const int id : group->Profiles()) {
+                if (id == except) continue;
+                const auto e = Configs::dataManager->profilesRepo->GetProfile(id);
+                if (!e || !e->outbound || e->latency <= 0 || now - e->latency_at > kPickFreshSecs) continue;
+                if (e->type != QStringLiteral("vless") && e->type != QStringLiteral("xrayvless")) continue;
+                if (isCdn(e) || russianExit(e) || pickPenalized(e)) continue;
+                const int score = PickScore(e);
+                if (!best || score < bestScore) best = e, bestScore = score;
+            }
+            return best;
+        }
+
+        void switchTo(const std::shared_ptr<Configs::Profile> &to) {
+            if (auto *mw = GetMainWindow()) mw->profile_start(to->id);
+        }
+
+        // The look 30 s after an automatic connect (the vpn run's measure when that ran).
+        void autoCheck(const Measure &m) {
+            auto &p = pick();
+            if (!p.checkPending) return;
+            p.checkPending = false;
+            const auto cur = currentProfile();
+            if (!cur || !TunnelActive()) return;
+            const double secs = m.firstByteMs >= 0 ? double(qMax<qint64>(1, m.totalMs - m.firstByteMs)) / 1000.0 : 0;
+            const double mbps = secs > 0 ? double(m.bytes) * 8.0 / 1e6 / secs : 0;
+            if (mbps >= kAutoSwitchBelowMbps || p.switched) return;
+            // Slow or dead here: to the back of the queue on this network for a day.
+            PickFailed(cur);
+            const auto to = pickCandidate(cur->id);
+            if (!to) return;
+            p.switched = true;
+            Event("diag", "event", "ok",
+                  QStringLiteral("what=auto_switch mbps=%1 from=%2 to=%3 to_latency_ms=%4")
+                      .arg(mbps, 0, 'f', 2).arg(q(cur->outbound->name), q(to->outbound->name)).arg(to->latency));
+            switchTo(to);
+        }
+
+        // On a БС server after an automatic pick: every 10 min the latency test of the list, and the
+        // first regular server that answers takes over.
+        void startCdnReturn() {
+            auto &p = pick();
+            if (p.cdnReturn || !st().window) return;
+            auto *t = new QTimer(st().window);
+            p.cdnReturn = t;
+            t->setInterval(kCdnReturnEveryMs);
+            QObject::connect(t, &QTimer::timeout, t, [t] {
+                const auto cur = currentProfile();
+                if (!TunnelActive() || !isCdn(cur)) return t->deleteLater();
+                auto *test = st().window ? st().window->findChild<QAction *>(QStringLiteral("actionUrl_Test_Group")) : nullptr;
+                if (test && test->isEnabled()) test->trigger();
+                QTimer::singleShot(kCdnReturnTestMs, t, [t] {
+                    const auto now = currentProfile();
+                    if (!TunnelActive() || !isCdn(now)) return t->deleteLater();
+                    const auto to = pickCandidate(now->id);
+                    if (!to) return;
+                    Event("diag", "event", "ok",
+                          QStringLiteral("what=cdn_return from=%1 to=%2 to_latency_ms=%3").arg(q(now->outbound->name), q(to->outbound->name)).arg(to->latency));
+                    t->deleteLater();
+                    switchTo(to);
+                });
+            });
+            t->start();
+        }
+
         bool envWrittenThisRun = false;
         bool pressPending = false; // the first «Вкл» of the day started; its connect has not come up yet
 
@@ -925,6 +1064,10 @@ namespace Shadowlos::Journal {
     void DiagConnectStart(bool automatic) {
         if (!qApp) return;
         QMetaObject::invokeMethod(qApp, [automatic] {
+            // An auto_switch or cdn_return start (an id given) keeps the press's switch spent.
+            if (automatic) pick().switched = false;
+            pick().automatic = automatic;
+            pick().checkPending = false;
             if (!ConsentOn() || !st().window) return;
             const QString reason = pressReason();
             if (reason.isEmpty()) return;
@@ -950,7 +1093,23 @@ namespace Shadowlos::Journal {
     void DiagConnectEnd(bool ok, const QString &cls) {
         if (!qApp) return;
         QMetaObject::invokeMethod(qApp, [ok, cls] {
-            if (!ConsentOn()) return;
+            if (!ok) PickFailed(currentProfile());
+            if (ok && pick().automatic && st().window) {
+                if (isCdn(currentProfile())) startCdnReturn();
+                else pick().checkPending = true;
+            }
+            const auto lone = [] {
+                // No vpn run due: a measure of its own for the automatic connect's look.
+                QTimer::singleShot(kAfterConnectMs, st().window, [] {
+                    if (!pick().checkPending || !TunnelActive() || !st().nam) return;
+                    if (st().vpnBusy) return; // the run's measure answers it
+                    download(tunnelProxy(), kSpeedBytes, [](const Measure &m) { autoCheck(m); });
+                });
+            };
+            if (!ConsentOn()) {
+                if (ok && pick().checkPending) lone();
+                return;
+            }
             if (!ok) {
                 Event("diag", "fail", "fail", serverFields(currentProfile()) + QStringLiteral(" mode=%1 class=%2").arg(modeWord(), cls));
                 if (!envWrittenThisRun) {
@@ -966,6 +1125,7 @@ namespace Shadowlos::Journal {
             }
             auto &s = st();
             const bool due = s.lastVpnDay != today() || s.lastVpnNet != CurrentNetworkKey();
+            if (!due && pick().checkPending && s.window) lone();
             if (!due || !s.window) return;
             const QString trigger = pressPending ? QStringLiteral("press") : (s.lastVpnDay != today() ? QStringLiteral("day") : QStringLiteral("network"));
             pressPending = false;
@@ -985,6 +1145,25 @@ namespace Shadowlos::Journal {
             if (!manual || !settings()->spmode_vpn || st().lastDirectNet == CurrentNetworkKey()) return;
             QTimer::singleShot(10 * 1000, st().window, [] { runDirect(QStringLiteral("disconnect")); });
         }, Qt::QueuedConnection);
+    }
+
+    int PickScore(const std::shared_ptr<Configs::Profile> &p) {
+        if (!p || !p->outbound) return INT_MAX / 2;
+        // Close latencies (within 20%) go to XHTTP and Reality over mKCP and gRPC (Логи 29.12:
+        // mKCP 0.7-2 Mbit/s where Reality gave 15-22).
+        const QString tr = p->outbound->GetSecurity().transport;
+        double score = p->latency;
+        if (tr == QStringLiteral("kcp") || tr == QStringLiteral("mkcp") || tr == QStringLiteral("grpc")) score *= 1.2;
+        // Failed on this network within a day: after every other server.
+        if (pickPenalized(p)) score += 100000;
+        return int(score);
+    }
+
+    void PickFailed(const std::shared_ptr<Configs::Profile> &p) {
+        if (!p || !p->outbound) return;
+        loadPickMemory();
+        pick().failedUntil.insert(pickKey(p), QDateTime::currentSecsSinceEpoch() + kPickMemorySecs);
+        savePickMemory();
     }
 
     void DiagTrafficSecond(qint64 up, qint64 down) {

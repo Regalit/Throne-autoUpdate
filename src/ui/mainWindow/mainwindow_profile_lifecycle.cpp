@@ -116,11 +116,13 @@ namespace {
                 else last = ent;
             }
             auto &slot = cdn ? bestCdn : best;
-            if (slot == nullptr || ent->latency < slot->latency) slot = ent;
+            // Dev: the latency weighed by transport and by failures on this network (PickScore).
+            if (slot == nullptr || Shadowlos::Journal::PickScore(ent) < Shadowlos::Journal::PickScore(slot)) slot = ent;
         }
         // The last server stays unless another answers far faster (28.12: kept on a 461 ms
         // mKCP server while Germany and Poland answered in 60 ms, 0.7-2 Mbit/s instead of 15-22).
-        if (last != nullptr && best != nullptr && last->latency <= best->latency * 2 + 50) return last->id;
+        if (last != nullptr && best != nullptr &&
+            Shadowlos::Journal::PickScore(last) <= Shadowlos::Journal::PickScore(best) * 2 + 50) return last->id;
         if (best != nullptr) return best->id;
         if (lastIsCdn) return lastId;
         return bestCdn != nullptr ? bestCdn->id : -1;

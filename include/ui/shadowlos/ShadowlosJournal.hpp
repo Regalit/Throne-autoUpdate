@@ -261,6 +261,14 @@ namespace Shadowlos::Journal {
     // A core line went by: failure, and whether it is about DNS. Thread-safe.
     void DiagCoreLine(bool fail, bool dns);
 
+    // The automatic pick's rank of a server on this network: its latency, x1.2 for mKCP and
+    // gRPC, +100000 when it failed here within a day. Lower is better. UI thread.
+    int PickScore(const std::shared_ptr<Configs::Profile> &p);
+
+    // The server failed on this network (connect, volume, or under 5 Mbit/s after an
+    // automatic connect): it goes to the back of the automatic pick for a day. UI thread.
+    void PickFailed(const std::shared_ptr<Configs::Profile> &p);
+
     // ── the «Улучшение обхода блокировок» page (ShadowlosImprove.cpp) ──
 
     // «Отправить логи»: a reason "manual" upload of the latest journal lines, now. Manual
@@ -290,6 +298,8 @@ namespace Shadowlos::Journal {
     inline void NetEvent(const QString &, const QJsonObject &) {}
     inline void DiagTrafficSecond(qint64, qint64) {}
     inline bool DiagHoldConnect(std::function<void()>) { return false; }
+    inline int PickScore(const std::shared_ptr<Configs::Profile> &p) { return p ? p->latency : 0; }
+    inline void PickFailed(const std::shared_ptr<Configs::Profile> &) {}
     inline void InstallImprovePage(QWidget *, QMenu *) {}
 
 #endif

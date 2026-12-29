@@ -94,8 +94,8 @@ namespace {
     // The server started last stays while that test shows it working and not far slower than the
     // fastest (at most twice its latency plus 50 ms). Results older than half an hour are ignored,
     // since a server that answered then may be down now. A БС server is picked only when no
-    // regular server answered (the user may well be under white lists then); the user can still
-    // start one by hand. -1 leaves the choice to the old rules.
+    // regular server answered and this network's blocking check found white lists; the user can
+    // still start one by hand. -1 leaves the choice to the old rules.
     int bestProfileToStart(int lastId) {
         const auto group = Configs::dataManager->groupsRepo->CurrentGroup();
         if (!group) return -1;
@@ -124,8 +124,29 @@ namespace {
         if (last != nullptr && best != nullptr &&
             Shadowlos::Journal::PickScore(last) <= Shadowlos::Journal::PickScore(best) * 2 + 50) return last->id;
         if (best != nullptr) return best->id;
-        if (lastIsCdn) return lastId;
-        return bestCdn != nullptr ? bestCdn->id : -1;
+        // Ivan 29.12: on a home line white lists almost never happen. A БС server goes in only
+        // when the blocking check of this network found white lists; regular servers that did
+        // not answer are otherwise a failed test, not white lists: take the regular server that
+        // answered last, older test or not.
+        if (Shadowlos::Journal::CensusBlockingWord() == QStringLiteral("whitelist")) {
+            if (lastIsCdn) return lastId;
+            return bestCdn != nullptr ? bestCdn->id : -1;
+        }
+        std::shared_ptr<Configs::Profile> stale;
+        for (const int id : group->Profiles()) {
+            const auto ent = Configs::dataManager->profilesRepo->GetProfile(id);
+            if (ent == nullptr || ent->latency <= 0 || isRussianExit(ent) || isCdnServer(ent)) continue;
+            if (ent->type != QStringLiteral("vless") && ent->type != QStringLiteral("xrayvless")) continue;
+            if (stale == nullptr || ent->latency_at > stale->latency_at) stale = ent;
+        }
+        if (stale != nullptr) return stale->id;
+        for (const int id : group->Profiles()) {
+            const auto ent = Configs::dataManager->profilesRepo->GetProfile(id);
+            if (ent != nullptr && ent->outbound != nullptr && !isCdnServer(ent) && !isRussianExit(ent) &&
+                (ent->type == QStringLiteral("vless") || ent->type == QStringLiteral("xrayvless")))
+                return id;
+        }
+        return -1;
     }
 }
 
